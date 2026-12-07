@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Actions are pinned to commit SHAs in every workflow, which is only safe
+  # because something moves the pins. This is that something; the version behind
+  # a SHA is named in the pull request title.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: scope
+    cooldown:
+      default-days: 7
+    groups:
+      # One pull request through one CI run, rather than one per action. These
+      # actions move together.
+      actions:
+        patterns: ["*"]
