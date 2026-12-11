@@ -38,3 +38,22 @@ jobs:
         env:
           BROWSER: /usr/bin/google-chrome
           PAGESNAP_DPR: ${{ matrix.dpr }}
+
+  # The one check the ruleset and the lander require: it passes only when
+  # every job above ran and passed, so a new job joins by name in `needs`.
+  checks:
+    name: checks
+    if: always()
+    needs: [e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job it needs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "::error::a required job reported '$result'" >&2; exit 1; }
+          done
