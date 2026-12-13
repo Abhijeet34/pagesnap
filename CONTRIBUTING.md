@@ -1,6 +1,6 @@
 # Contributing to pagesnap
 
-Chromium screenshot extension: full page, visible, area and window capture, with peer-to-peer share links
+A Chromium screenshot extension that captures whole pages and shares them peer to peer, never uploaded.
 
 pagesnap has one maintainer, Abhijeet Halder, and changes are proposed as pull requests against `main`.
 Open an issue before starting anything larger than a small fix.
