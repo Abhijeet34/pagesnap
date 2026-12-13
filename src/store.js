@@ -4,6 +4,7 @@ const DB = 'pagesnap';
 const STORE = 'shots';
 const KEEP_MS = 24 * 60 * 60 * 1000;
 const KEEP_COUNT = 20;
+export const PRUNE_ALARM = 'prune';
 
 function open() {
   return new Promise((resolve, reject) => {
@@ -51,6 +52,18 @@ async function prune(db) {
   const expired = await tx(db, 'readonly', (store) => store.index('created').getAllKeys(IDBKeyRange.upperBound(cutoff, true)));
   const stale = new Set([...oldestFirst.slice(0, excess), ...expired]);
   if (stale.size) await tx(db, 'readwrite', (store) => { for (const key of stale) store.delete(key); return store.count(); });
+  // Wakes the service worker when the oldest shot left is due.
+  const oldest = await tx(db, 'readonly', (store) => store.index('created').openKeyCursor());
+  if (oldest) await chrome.alarms.create(PRUNE_ALARM, { when: oldest.key + KEEP_MS + 1000 });
+}
+
+export async function pruneShots() {
+  const db = await open();
+  try {
+    await prune(db);
+  } finally {
+    db.close();
+  }
 }
 
 export async function getShot(id) {

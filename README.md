@@ -7,12 +7,12 @@ PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, a
 Full page uses the browser's debugging permission and briefly shows its "started debugging" bar.
 [Install](#install) it from source; [Limits](#limits) says what it cannot capture or hide.
 
-![PageSnap's share dialog over a captured test page, with a one-time abhijeet34.github.io link and the 4-digit code to compare before pressing Send](docs/images/share-request.png)
+![PageSnap's share dialog over a captured test page, with a one-time abhijeet34.github.io link and the box for the 4-digit code the recipient reads out](docs/images/share-request.png)
 
 - **The whole page in one image**, below the fold included, fixed header shown once.
 - **Full resolution**, PNG or JPG, up to the browser's 32,767-pixel height limit.
 - **Nothing is uploaded**: an encrypted browser-to-browser link; peer-finding servers see both IP addresses, the time and roughly the size.
-- **A code to catch an impostor**: you send only if both screens show the same 4 digits.
+- **A code to catch an impostor**: nothing is sent until you type your recipient's 4 digits.
 - **No dependencies, no build step**: plain JavaScript.
 
 ## Install
@@ -44,11 +44,12 @@ Change the shortcuts at `brave://extensions/shortcuts`; a fifth, a full-page cap
 
 The popup and the toolbar badge show progress while a capture runs.
 Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`) or JPG.
-Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20.
+Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20; in a private window they go when it closes.
 
-Share makes a one-time link to send to one person, such as `https://abhijeet34.github.io/pagesnap/#<22 characters>`.
-When they open it, ask for the code on their screen and press Send only if it matches yours; keep the viewer tab open until the image arrives.
-The code is mixed from both ends of the connection, so someone else who got hold of the link and sits between you would show a different one.
+Share makes a one-time link to send to one person, such as `https://abhijeet34.github.io/pagesnap/#<43 characters>`.
+When they open it, ask for the code on their screen and type it in; a wrong code sends nothing.
+Keep the viewer tab open until the image arrives.
+The code is mixed from both ends of the connection, so if someone else got hold of the link and sits between you, the one your recipient reads out does not work.
 
 ### Watch every mode work first
 
@@ -58,7 +59,7 @@ The end-to-end test loads the extension into a throwaway headless Brave profile,
 cd pagesnap && npm test
 ```
 
-It prints one `ok` line per check, 64 at each of two screen pixel ratios, and ends each pass with `all passed`; it took 3 minutes 6 seconds on a Mac.
+It prints one `ok` line per check at each of two screen pixel ratios, how long captures took, and ends each pass with `all passed`; it took 3 minutes 57 seconds on a Mac.
 The first lines:
 
 ```text
@@ -69,8 +70,8 @@ ok   full: every band at its offset  (#1e88e5 #43a047 #fdd835 #8e24aa #00acc1 #f
 
 ## Limits
 
-- Chromium browsers 116 or newer only; not Firefox or Safari.
-- Browser pages (`brave://`, `chrome://`, the extension store) cannot be captured.
+- Chromium browsers 128 or newer only; not Firefox or Safari.
+- Browser pages (`brave://`, `chrome://`) allow Visible area and Window or screen only.
 - Full page shows the browser's "started debugging this browser" bar for a moment; the scrolling capture avoids it.
 - Pages taller than 32,767 pixels are scaled down to fit the browser's limit, and the viewer says so.
 - Sharing hides the image, not the connection: the public peer-finding servers that introduce the two browsers see both IP addresses, the time and roughly the size.
@@ -92,4 +93,4 @@ ok   full: every band at its offset  (#1e88e5 #43a047 #fdd835 #8e24aa #00acc1 #f
 ## Licence
 
 MIT; see [LICENSE](LICENSE).
-Interface icons are from [Lucide](https://lucide.dev) 0.460.0, ISC licence (`icons/LUCIDE-LICENSE`).
+Interface icons, except the four capture modes' own, are from [Lucide](https://lucide.dev) 0.460.0, ISC licence (`icons/LUCIDE-LICENSE`).

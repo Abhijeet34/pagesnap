@@ -1,29 +1,10 @@
-import { DEFAULT_ICE, DEFAULT_TRACKERS, newSecret, share, validTracker } from '../share/p2p.js';
+import { newSecret, share } from '../share/p2p.js';
 import { RECEIVER_URL } from './config.js';
 
 const EXPIRES_MS = 10 * 60 * 1000;
 
-function validReceiver(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname));
-  } catch {
-    return false;
-  }
-}
-
-async function settings() {
-  const stored = await chrome.storage.local.get(['receiverUrl', 'trackers', 'iceServers']);
-  const receiverUrl = stored.receiverUrl || RECEIVER_URL;
-  const trackers = Array.isArray(stored.trackers) ? stored.trackers.filter(validTracker) : DEFAULT_TRACKERS;
-  const iceServers = Array.isArray(stored.iceServers) ? stored.iceServers : DEFAULT_ICE;
-  return { receiverUrl: validReceiver(receiverUrl) ? receiverUrl : '', trackers, iceServers };
-}
-
-export async function setupShare(shot) {
-  const config = await settings();
+export function setupShare(shot) {
   const button = document.querySelector('.share');
-  if (!config.receiverUrl) return;
   button.hidden = false;
 
   const sheet = document.querySelector('.sheet');
@@ -34,6 +15,7 @@ export async function setupShare(shot) {
   const timer = status.querySelector('.timer');
   const request = sheet.querySelector('.request');
   const code = sheet.querySelector('.code');
+  const codeHint = sheet.querySelector('.code-hint');
   const bar = sheet.querySelector('.bar.sending');
   const fill = bar.querySelector('.fill');
   const sent = sheet.querySelector('.sent');
@@ -53,6 +35,15 @@ export async function setupShare(shot) {
     status.classList.toggle('error', error);
   };
 
+  // A dead link is taken away, or it would still be copied and sent.
+  function retire(why) {
+    linkField.value = '';
+    linkField.placeholder = why;
+    copyLink.disabled = true;
+    stopButton.textContent = 'Done';
+    stopButton.classList.add('finish');
+  }
+
   function end(note) {
     attempt++;
     clearInterval(countdown);
@@ -71,14 +62,18 @@ export async function setupShare(shot) {
       setStatus(s.note || 'Waiting for someone to open the link', { live: true });
     } else if (s.state === 'request') {
       pending = s;
-      code.textContent = s.code;
+      code.value = '';
+      codeHint.textContent = '';
       request.hidden = false;
       setStatus('Someone opened the link', { live: true });
-      sheet.querySelector('.send').focus();
+      code.focus();
     } else if (s.state === 'declined') {
       request.hidden = true;
       setStatus('Declined. Waiting for someone else to open the link', { live: true });
     } else if (s.state === 'sending') {
+      // The limit is on finding a recipient; a slow transfer may outlast it.
+      clearInterval(countdown);
+      timer.textContent = '';
       request.hidden = true;
       bar.hidden = false;
       fill.style.transform = `scaleX(${s.value})`;
@@ -86,11 +81,7 @@ export async function setupShare(shot) {
     } else if (s.state === 'failed') {
       end();
       bar.hidden = true;
-      linkField.value = '';
-      linkField.placeholder = 'Link used';
-      copyLink.disabled = true;
-      stopButton.textContent = 'Done';
-      stopButton.classList.add('finish');
+      retire('Link used');
       setStatus(s.note, { error: true });
     } else if (s.state === 'sent') {
       clearInterval(countdown);
@@ -98,11 +89,7 @@ export async function setupShare(shot) {
       bar.hidden = true;
       sent.hidden = false;
       status.hidden = true;
-      linkField.value = '';
-      linkField.placeholder = 'Link used';
-      copyLink.disabled = true;
-      stopButton.textContent = 'Done';
-      stopButton.classList.add('finish');
+      retire('Link used');
       session = null;
     }
   }
@@ -110,7 +97,7 @@ export async function setupShare(shot) {
   async function start() {
     const secret = newSecret();
     // The secret goes only in the fragment, which never reaches a server.
-    linkField.value = `${config.receiverUrl}#${secret}`;
+    linkField.value = `${RECEIVER_URL}#${secret}`;
     copyLink.disabled = false;
     sent.hidden = true;
     status.hidden = false;
@@ -121,10 +108,13 @@ export async function setupShare(shot) {
     starting = true;
     let started;
     try {
-      started = await share({ blob: shot.blob, secret, trackers: config.trackers, iceServers: config.iceServers, onState: (s) => mine === attempt && onState(s) });
+      started = await share({ blob: shot.blob, secret, onState: (s) => mine === attempt && onState(s) });
     } catch (e) {
       console.error(e);
-      if (mine === attempt) setStatus(`Sharing could not start: ${e.message}`, { error: true });
+      if (mine === attempt) {
+        retire('No link');
+        setStatus(`Sharing could not start: ${e.message}`, { error: true });
+      }
       return;
     } finally {
       starting = false;
@@ -140,7 +130,10 @@ export async function setupShare(shot) {
     const tick = () => {
       const left = Math.max(0, until - Date.now());
       timer.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
-      if (!left && session) end('The link expired.');
+      if (!left && session) {
+        end('The link expired. Share again for a new one.');
+        retire('Link expired');
+      }
     };
     tick();
     countdown = setInterval(tick, 1000);
@@ -158,12 +151,17 @@ export async function setupShare(shot) {
       label.textContent = 'Copied';
     } catch {
       linkField.select();
-      label.textContent = 'Press ⌘C';
+      label.textContent = 'Copy failed';
     }
     setTimeout(() => { label.textContent = 'Copy link'; }, 1500);
   });
 
-  sheet.querySelector('.send').addEventListener('click', () => pending?.approve());
+  request.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!pending || pending.approve(code.value)) return;
+    codeHint.textContent = 'That is not the code for this connection. Check it with them; if it is what they see, decline: someone else opened the link.';
+    code.select();
+  });
   sheet.querySelector('.decline').addEventListener('click', () => pending?.decline());
 
   const close = () => {

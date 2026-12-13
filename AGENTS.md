@@ -15,7 +15,7 @@ The toolbar icons are the one generated asset: after editing `icons/icon.svg` or
 npm test
 ```
 
-It runs `test/e2e.mjs` twice in a throwaway headless Brave profile, at pixel ratios 2 and 1.5, and took 2 minutes 48 seconds on 2026-11-02.
+It runs `test/e2e.mjs` twice in a throwaway headless Brave profile, at pixel ratios 2 and 1.5, and took 3 minutes 57 seconds on 2026-12-14.
 It needs Brave at its default macOS path, or another Chromium passed as `node test/e2e.mjs /path/to/browser` or in `BROWSER`.
 A sandbox that stops the browser from starting fails it with `timed out waiting for browser start`, which is not a test failure.
 The headed, live-tracker and published-receiver runs are listed in `docs/how-to/develop.md`.
@@ -24,6 +24,7 @@ The headed, live-tracker and published-receiver runs are listed in `docs/how-to/
 
 - No dependencies and no build step: `package.json` carries scripts only, and the README promises both.
 - `share/` stays a static page with no third-party code, a strict content security policy and no referrer, because recipients run whatever that page serves.
+- The trackers are named in `share/p2p.js`, `share/index.html` and `manifest.json`; change all three together, or the test refuses to start.
 - Workflow actions stay pinned to full commits, as `pages.yml` does, so a moved tag cannot change what is published.
 - `LICENSE` is MIT with the holder line `Copyright (c) 2026 Abhijeet`; never edit it.
 - The Lucide icons keep their ISC licence in `icons/LUCIDE-LICENSE`.

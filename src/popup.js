@@ -1,3 +1,5 @@
+import { explain } from './errors.js';
+import { arrowKeys } from './menu.js';
 import { armArea } from './store.js';
 
 const status = document.querySelector('.status');
@@ -20,6 +22,26 @@ function showError(message) {
   status.textContent = message;
   status.classList.add('error');
   busy(false);
+}
+
+// Shows the keys actually bound, which people change and other extensions can
+// already hold. macOS reports "⌥⇧F", other systems "Alt+Shift+F".
+for (const { name, shortcut } of await chrome.commands.getAll()) {
+  const keys = document.querySelector(`button[data-mode="${name}"] .keys`);
+  if (keys) keys.textContent = shortcut;
+}
+
+const ERROR_TITLE = 'PageSnap: ';
+const lastError = async () => {
+  const title = await chrome.action.getTitle({});
+  return title.startsWith(ERROR_TITLE) ? title.slice(ERROR_TITLE.length) : '';
+};
+// A shortcut that failed left only a badge; opening the popup explains it once.
+const missed = await lastError();
+if (missed) {
+  showError(missed);
+  chrome.action.setBadgeText({ text: '' });
+  chrome.action.setTitle({ title: 'PageSnap' });
 }
 
 // A worker that died mid-capture never clears its entry; updates arrive
@@ -47,13 +69,15 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'session' || !changes[key]) return;
   if (changes[key].newValue) return render(changes[key].newValue);
   // The capture ended. A failure leaves its message on the toolbar title.
-  const title = await chrome.action.getTitle({});
-  if (title.startsWith('PageSnap: ')) showError(title.slice('PageSnap: '.length));
+  const error = await lastError();
+  if (error) showError(error);
   else {
     panel.hidden = true;
     busy(false);
   }
 });
+
+arrowKeys(document.querySelector('.modes'));
 
 for (const button of buttons) {
   button.addEventListener('click', async () => {
@@ -67,7 +91,7 @@ for (const button of buttons) {
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/area.js'] });
         window.close();
       } catch (e) {
-        showError(`Can't capture this page: ${e.message}`);
+        showError(explain(e));
       }
       return;
     }
