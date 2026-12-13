@@ -2,7 +2,7 @@
 
 PageSnap is a Manifest V3 extension for Chromium browsers: `manifest.json` declares it, `src/` holds all of its code as plain JavaScript, HTML and CSS, and nothing is compiled or bundled.
 `share/` is the receiver page a share link opens; `.github/workflows/pages.yml` publishes only that folder to GitHub Pages, and `RECEIVER_URL` in `src/config.js` points at it.
-The README owns what each capture mode does, the share link's guarantees ("Sharing") and the known limits ("Limits"); read those before changing capture or sharing.
+`docs/explanation/capture.md` owns what each capture mode does and its known limits, and `docs/explanation/sharing.md` the share link's guarantees; read those before changing capture or sharing.
 
 ## Build
 
@@ -18,7 +18,7 @@ npm test
 It runs `test/e2e.mjs` twice in a throwaway headless Brave profile, at pixel ratios 2 and 1.5, and took 2 minutes 48 seconds on 2026-11-02.
 It needs Brave at its default macOS path, or another Chromium passed as `node test/e2e.mjs /path/to/browser` or in `BROWSER`.
 A sandbox that stops the browser from starting fails it with `timed out waiting for browser start`, which is not a test failure.
-The headed, live-tracker and published-receiver runs are listed under the README's "Test".
+The headed, live-tracker and published-receiver runs are listed in `docs/how-to/develop.md`.
 
 ## Rules a change is held to
 
