@@ -1,4 +1,5 @@
-import { armArea, putShot, takeArea } from './store.js';
+import { explain } from './errors.js';
+import { armArea, PRUNE_ALARM, pruneShots, putShot, takeArea } from './store.js';
 
 // captureVisibleTab is limited to 2 calls per second per extension.
 const CAPTURE_GAP_MS = 550;
@@ -43,10 +44,17 @@ chrome.commands.onCommand.addListener((command, tab) => {
   run(command, tab?.id).catch(fail);
 });
 
+// Shots expire on time even if PageSnap is never opened again. A browser may
+// drop alarms when it restarts, so a start prunes and sets the next one too.
+const prune = () => pruneShots().catch((e) => console.error('PageSnap: could not delete old screenshots', e));
+chrome.alarms.onAlarm.addListener(({ name }) => { if (name === PRUNE_ALARM) return prune(); });
+chrome.runtime.onStartup.addListener(prune);
+chrome.runtime.onInstalled.addListener(prune);
+
 // The popup is usually closed by the time a capture fails, so the error also
 // goes on the toolbar badge where the user can still see it.
 function fail(e) {
-  const message = e?.message || String(e);
+  const message = explain(e);
   console.error('PageSnap:', e);
   chrome.action.setBadgeBackgroundColor({ color: '#c62828' });
   chrome.action.setBadgeText({ text: '!' });
@@ -67,12 +75,12 @@ async function run(mode, tabId) {
     return;
   }
   const tab = await chrome.tabs.get(tabId);
+  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
   if (mode === 'area') {
     await armArea(tab.id);
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/area.js'] });
     return;
   }
-  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
   busy.add(tab.id);
   try {
     await { visible: captureVisible, full: captureFull, scroll: captureScroll }[mode](tab);
@@ -158,9 +166,39 @@ async function encode(canvas) {
   return canvas.convertToBlob({ type: 'image/png' });
 }
 
+// One grab with the page's scrollbars out of the picture. `view` is null where
+// extensions cannot run, such as browser pages; those are taken as they are.
+async function grabBare(tab) {
+  let view = null;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
+    view = await inPage(tab.id, () => globalThis.__pagesnap.bare());
+  } catch (e) {
+    console.info('PageSnap: capturing without preparing the page', e);
+  }
+  try {
+    return { blob: await grabBlob(tab), view };
+  } finally {
+    if (view) await inPage(tab.id, () => globalThis.__pagesnap.restore()).catch(() => {}); // best effort: page.js restores itself on a timer too
+  }
+}
+
 async function captureVisible(tab) {
-  const blob = await grabBlob(tab);
-  await save(tab, 'visible', blob, ...(await pngSize(blob)));
+  const { blob, view } = await grabBare(tab);
+  const [width, height] = await pngSize(blob);
+  // A pinched page has no window scrollbar in view to cut off.
+  const barless = !view || view.pinch > 1.01 || (view.width >= view.viewportWidth && view.height >= view.viewportHeight);
+  if (barless) return save(tab, 'visible', blob, width, height);
+  const ratio = width / view.viewportWidth;
+  // simplified: assumes the window's bar is on the right, as stitching does too;
+  // a browser running in a right-to-left language puts it on the left.
+  const w = Math.min(width, Math.round(view.width * ratio));
+  const h = Math.min(height, Math.round(view.height * ratio));
+  const bitmap = await createImageBitmap(blob, 0, 0, w, h);
+  const canvas = new OffscreenCanvas(w, h);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  await save(tab, 'visible', await encode(canvas), w, h);
 }
 
 async function captureArea(tab, rect, viewportWidth) {
@@ -168,9 +206,12 @@ async function captureArea(tab, rect, viewportWidth) {
   if (!(await takeArea(tab.id))) return;
   const numbers = [rect?.x, rect?.y, rect?.w, rect?.h, viewportWidth];
   if (!numbers.every(Number.isFinite) || viewportWidth <= 0 || rect.w < 1 || rect.h < 1) return;
+  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
   clearError();
-  const bitmap = await grab(tab);
+  busy.add(tab.id);
+  let bitmap;
   try {
+    bitmap = await createImageBitmap((await grabBare(tab)).blob);
     const ratio = bitmap.width / viewportWidth;
     const sx = Math.min(Math.max(0, Math.round(rect.x * ratio)), bitmap.width - 1);
     const sy = Math.min(Math.max(0, Math.round(rect.y * ratio)), bitmap.height - 1);
@@ -180,7 +221,8 @@ async function captureArea(tab, rect, viewportWidth) {
     canvas.getContext('2d').drawImage(bitmap, sx, sy, w, h, 0, 0, w, h);
     await save(tab, 'area', await encode(canvas), w, h);
   } finally {
-    bitmap.close();
+    bitmap?.close();
+    busy.delete(tab.id);
     await endProgress(tab);
   }
 }
@@ -192,37 +234,43 @@ async function inPage(tabId, func, args = []) {
 
 // Full page renders the whole document through the DevTools protocol, the
 // same path as DevTools' "Capture full size screenshot". Page measurements
-// come from the extension's isolated world, never from page script. It falls
-// back to scroll-and-stitch when the real scroller is an inner pane, when
-// another debugger holds the tab, or when the render fails.
+// come from the extension's isolated world, never from page script. When the
+// real scroller is an inner pane, that pane is stitched from DevTools frames,
+// which have no rate limit. Both fall back to captureVisibleTab frames when
+// another debugger holds the tab or the render fails.
 async function captureFull(tab) {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
   const probe = await inPage(tab.id, () => globalThis.__pagesnap.probe());
-  if (probe.inner) return captureScroll(tab);
+  const target = { tabId: tab.id };
   let shot = null;
+  let attached = false;
   try {
-    await warm(tab);
-    const target = { tabId: tab.id };
-    let attached = false;
-    try {
-      const height = await inPage(tab.id, () => visualViewport.height);
-      await chrome.debugger.attach(target, '1.3');
-      attached = true;
-      const send = (method, params) => chrome.debugger.sendCommand(target, method, params);
-      await waitForDebugBar(send, height);
+    const height = await inPage(tab.id, () => visualViewport.height);
+    await chrome.debugger.attach(target, '1.3');
+    attached = true;
+    const barBy = Date.now() + BAR_WAIT_MS;
+    const send = (method, params) => chrome.debugger.sendCommand(target, method, params);
+    // The lazy-load pass runs while the debugging bar settles, so a long page
+    // does not wait for the two in turn.
+    const loaded = probe.inner || await warm(tab);
+    await waitForDebugBar(send, height, barBy);
+    if (probe.inner) {
+      shot = await stitch(tab, async () => createImageBitmap(await screenshot(send, { optimizeForSpeed: true })));
+    } else {
       await progress(tab, 'Capturing', 0.5);
       shot = await renderFull(
         send,
         probe.dpr,
+        await chrome.tabs.getZoom(tab.id),
         (done) => progress(tab, 'Capturing', 0.5 + done * 0.45),
       );
-    } catch (e) {
-      // The scroll capture below still gets the page.
-      console.warn('PageSnap: full-page render failed, falling back to scrolling capture', e);
-    } finally {
-      if (attached) await chrome.debugger.detach(target).catch(() => {}); // best effort: the tab may have closed
+      if (!loaded) shot.note = 'Very long page: images near the end may not have loaded.';
     }
+  } catch (e) {
+    // The scroll capture below still gets the page.
+    console.warn('PageSnap: full-page render failed, falling back to scrolling capture', e);
   } finally {
+    if (attached) await chrome.debugger.detach(target).catch(() => {}); // best effort: the tab may have closed
     await inPage(tab.id, () => globalThis.__pagesnap.restore()).catch(() => {}); // best effort: page.js restores itself on a timer too
   }
   if (!shot) return captureScroll(tab);
@@ -230,23 +278,32 @@ async function captureFull(tab) {
   // elsewhere mid-capture is not the one the user chose.
   const origin = (url) => { try { return new URL(url).origin; } catch { return null; } };
   if (origin((await chrome.tabs.get(tab.id)).url) !== origin(tab.url)) throw new Error('Capture stopped: the page navigated away.');
-  await save(tab, 'full', shot.blob, shot.width, shot.height);
+  await save(tab, 'full', shot.blob, shot.width, shot.height, shot.note);
+}
+
+async function screenshot(send, params) {
+  const { data } = await send('Page.captureScreenshot', { format: 'png', ...params });
+  return (await fetch(`data:image/png;base64,${data}`)).blob();
 }
 
 // Scrolls down the page once so lazy images load, then back to the top.
-// Counts as the first half of the progress bar.
+// Counts as the first half of the progress bar. Says whether it got to the end.
 async function warm(tab) {
   let y = 0;
+  let done = false;
   for (let step = 0; step < WARM_STEPS; step++) {
     const pos = await inPage(tab.id, (to) => globalThis.__pagesnap.peek(to), [y]);
+    if (!pos.visible) throw new Error('Capture stopped: the tab was hidden.');
     const end = pos.top + pos.clientHeight >= pos.scrollHeight - 1;
     await progress(tab, 'Loading the whole page', Math.min(1, (pos.top + pos.clientHeight) / pos.scrollHeight) * 0.5);
     // Offsets snap to device pixels, so at fractional ratios the page lands a
     // fraction short of the requested position; only a real stall ends it.
-    if (end || pos.top < y - 1) break;
+    done = end || pos.top < y - 1;
+    if (done) break;
     y = pos.top + pos.clientHeight;
   }
   await inPage(tab.id, (ms) => globalThis.__pagesnap.settle(ms), [WARM_SETTLE_MS]);
+  return done;
 }
 
 // Attaching shows the browser's "started debugging" bar, which shrinks the
@@ -255,9 +312,8 @@ async function warm(tab) {
 // and comes back as the old viewport repeated down the whole page. The
 // viewport still reads its old size afterwards, so the render cannot be
 // checked after the fact; it has to start after the resize. `before` is the
-// height measured before attaching.
-async function waitForDebugBar(send, before) {
-  const end = Date.now() + BAR_WAIT_MS;
+// height measured before attaching, `end` when to stop waiting.
+async function waitForDebugBar(send, before, end) {
   for (;;) {
     const { cssVisualViewport: v } = await send('Page.getLayoutMetrics');
     if (Math.round(v.clientHeight) !== Math.round(before) || Date.now() >= end) return;
@@ -265,7 +321,7 @@ async function waitForDebugBar(send, before) {
   }
 }
 
-async function renderFull(send, dpr, onProgress) {
+async function renderFull(send, dpr, zoom, onProgress) {
   if (!(dpr > 0 && dpr <= 16)) throw new Error(`Unexpected device pixel ratio ${dpr}`);
   const { cssContentSize: css } = await send('Page.getLayoutMetrics');
   const width = Math.max(1, Math.ceil(css.width));
@@ -273,14 +329,13 @@ async function renderFull(send, dpr, onProgress) {
   const scale = fit(width * dpr, height * dpr);
   const ratio = dpr * scale;
   const tile = Math.max(1, Math.floor(MAX_TILE / ratio));
-  const shoot = async (x, y, w, h) => {
-    const { data } = await send('Page.captureScreenshot', {
-      format: 'png',
-      captureBeyondViewport: true,
-      clip: { x, y, width: w, height: h, scale },
-    });
-    return (await fetch(`data:image/png;base64,${data}`)).blob();
-  };
+  const shoot = (x, y, w, h, params) => screenshot(send, {
+    captureBeyondViewport: true,
+    // The clip is in unzoomed pixels, while every size here is in the page's
+    // own, which browser zoom enlarges.
+    clip: { x: x * zoom, y: y * zoom, width: w * zoom, height: h * zoom, scale },
+    ...params,
+  });
 
   if (width <= tile && height <= tile) {
     const blob = await shoot(0, 0, width, height);
@@ -294,7 +349,8 @@ async function renderFull(send, dpr, onProgress) {
   for (let y = 0; y < height; y += tile) {
     for (let x = 0; x < width; x += tile) {
       await onProgress(done++ / total);
-      const bitmap = await createImageBitmap(await shoot(x, y, Math.min(tile, width - x), Math.min(tile, height - y)));
+      // Tiles are encoded again below, so their own size does not matter.
+      const bitmap = await createImageBitmap(await shoot(x, y, Math.min(tile, width - x), Math.min(tile, height - y), { optimizeForSpeed: true }));
       try {
         ctx.drawImage(bitmap, Math.round(x * ratio), Math.round(y * ratio));
       } finally {
@@ -305,10 +361,16 @@ async function renderFull(send, dpr, onProgress) {
   return { blob: await encode(canvas), width: canvas.width, height: canvas.height };
 }
 
-// Frames are drawn as they arrive so only one full-size bitmap is alive at a
-// time; the canvas grows if lazy content makes the page longer.
 async function captureScroll(tab) {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
+  const shot = await stitch(tab, () => grab(tab));
+  await save(tab, 'scroll', shot.blob, shot.width, shot.height, shot.note);
+}
+
+// Scrolls the page or its main pane and joins the frames `shoot` returns.
+// Frames are drawn as they arrive so only one full-size bitmap is alive at a
+// time; the canvas grows if lazy content makes the page longer.
+async function stitch(tab, shoot) {
   const info = await inPage(tab.id, () => globalThis.__pagesnap.prepare());
   let canvas;
   let ctx;
@@ -320,6 +382,8 @@ async function captureScroll(tab) {
   let cut = false;
   let stalled = false;
   try {
+    // Frames show only the magnified part, and only the user can undo a pinch.
+    if (info.pinch > 1.01) throw new Error('Pinch the page back to its normal size, then capture again.');
     let y = 0;
     let lastTop = -1;
     for (let frames = 0; ; frames++) {
@@ -334,7 +398,7 @@ async function captureScroll(tab) {
         break;
       }
       lastTop = pos.top;
-      const bitmap = await grab(tab);
+      const bitmap = await shoot();
       try {
         const { region } = pos;
         if (!canvas) {
@@ -391,5 +455,5 @@ async function captureScroll(tab) {
   }
   const note = cut ? 'Cut off: the page is longer than the largest image the browser can make.'
     : stalled ? 'Stopped early: the page would not scroll any further.' : '';
-  await save(tab, 'scroll', await encode(canvas), canvas.width, canvas.height, note);
+  return { blob: await encode(canvas), width: canvas.width, height: canvas.height, note };
 }

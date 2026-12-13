@@ -26,14 +26,28 @@
   const box = root.querySelector('.box');
   const size = root.querySelector('.size');
   const hint = root.querySelector('.hint');
-  document.documentElement.append(host);
+  // An open modal dialog covers and disables everything outside it, whatever
+  // its z-index, so there the overlay goes in a modal of its own. Only there,
+  // because opening one moves focus, which can close the page's open menus.
+  let mount = host;
+  if (document.querySelector(':modal')) {
+    mount = document.createElement('dialog');
+    mount.style.cssText = 'all:initial;position:fixed;inset:0;';
+    mount.append(host);
+  }
+  document.documentElement.append(mount);
+  if (mount !== host) {
+    mount.addEventListener('cancel', cleanup);
+    mount.showModal();
+  }
   globalThis.__pagesnapArea = { host, cleanup };
 
   let start = null;
   let rect = null;
 
   function cleanup() {
-    host.remove();
+    if (mount !== host) mount.close(); // hands focus back to the page's dialog
+    mount.remove();
     removeEventListener('keydown', onKey, true);
     delete globalThis.__pagesnapArea;
   }
@@ -60,8 +74,10 @@
     if (!e.isTrusted || !start) return;
     const x = Math.max(0, Math.min(start.x, e.clientX));
     const y = Math.max(0, Math.min(start.y, e.clientY));
-    const w = Math.min(innerWidth, Math.max(start.x, e.clientX)) - x;
-    const h = Math.min(innerHeight, Math.max(start.y, e.clientY)) - y;
+    // Up to the window's own scrollbar, never over it.
+    const { clientWidth, clientHeight } = document.scrollingElement || document.documentElement;
+    const w = Math.min(innerWidth, clientWidth, Math.max(start.x, e.clientX)) - x;
+    const h = Math.min(innerHeight, clientHeight, Math.max(start.y, e.clientY)) - y;
     rect = { x, y, w, h };
     Object.assign(box.style, { display: 'block', left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
     size.textContent = `${Math.round(w)} × ${Math.round(h)}`;
