@@ -2,29 +2,32 @@
 // receiver page. Nothing is stored anywhere: the image streams from the
 // sender's open tab straight to the recipient over WebRTC.
 //
-// The link carries a 128-bit secret in its #fragment, which browsers never
+// The link carries a 256-bit secret in its #fragment, which browsers never
 // send to a server. Everything is derived from it with HKDF:
 // - the room id announced to public WebTorrent trackers, which only relay
 //   connection setup between the two browsers;
 // - a key that encrypts that setup (SDP), so a tracker can neither read nor
 //   alter it, and so cannot put itself between the peers;
 // - a key that encrypts the image itself, on top of WebRTC's own DTLS.
-// Both sides show a 4-digit code computed from the connection's DTLS
+// Only symmetric cryptography guards the image, so recording a transfer now to
+// break DTLS's key exchange with a quantum computer later yields ciphertext.
+// Each side computes a 4-digit code from the connection's DTLS
 // fingerprints and a nonce from each side, the recipient's committed to before
 // it sees the sender's, so someone else holding the link who sits between them
-// cannot steer the two codes to match. The sender sends nothing until they
-// approve the recipient. The link is the credential: anyone holding it can
-// also pose as the sender, which the recipient catches only by checking the
-// code with the sender.
+// cannot steer the two codes to match. The recipient reads theirs out and the
+// sender types it in; nothing is sent until the two agree. The link is the credential: anyone holding it can
+// also pose as the sender, which the recipient catches only by giving the code
+// to the person they expect the image from.
 
-export const DEFAULT_TRACKERS = [
-  'wss://tracker.openwebtorrent.com',
-  'wss://tracker.webtorrent.dev',
-  'wss://tracker.btorrent.xyz',
-];
-export const DEFAULT_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
-export const SECRET_LENGTH = 22; // 16 bytes in base64url
-export const MAX_BYTES = 256 * 1024 * 1024;
+// The content security policies in share/index.html and manifest.json allow
+// these hosts and no others, so a change here is a change there too.
+const TRACKERS = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev'];
+const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+const SECRET_BYTES = 32;
+// In base64url. Extensions from before the 256-bit key still make 22-character
+// links, and the page they open is always the newest one.
+const SECRET_LENGTHS = [43, 22];
+const MAX_BYTES = 256 * 1024 * 1024;
 
 const CHUNK = 64 * 1024;
 const ICE_WAIT_MS = 4000;
@@ -36,24 +39,26 @@ const MAX_PEERS = 8;
 const RECONNECT_MS = [3000, 10_000, 30_000];
 // A recipient that has not revealed its nonce by now is stalling the queue.
 const REVEAL_MS = 15_000;
+// How long a recipient waits for a sender to answer at all.
+const NOBODY_MS = 60_000;
 const enc = new TextEncoder();
 
-export function toBase64Url(bytes) {
+function toBase64Url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
-export function fromBase64Url(text) {
+function fromBase64Url(text) {
   if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error('Not base64url');
   const bin = atob(text.replaceAll('-', '+').replaceAll('_', '/'));
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
 export function newSecret() {
-  return toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(SECRET_BYTES)));
 }
 
 export function isSecret(text) {
-  return typeof text === 'string' && text.length === SECRET_LENGTH && /^[A-Za-z0-9_-]+$/.test(text);
+  return typeof text === 'string' && SECRET_LENGTHS.includes(text.length) && /^[A-Za-z0-9_-]+$/.test(text);
 }
 
 // Trackers speak in 20-character binary strings.
@@ -130,26 +135,14 @@ function gathered(pc) {
   });
 }
 
-// Allows ws:// only for a tracker on this machine (tests, self-hosting).
-export function validTracker(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'wss:' || (u.protocol === 'ws:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname));
-  } catch {
-    return false;
-  }
-}
-
 // One room on several trackers; messages are deduplicated by the caller.
 class Signal {
-  constructor(urls, room, onMessage) {
+  constructor(room, onMessage) {
     this.room = room;
     this.peerId = randomId();
     this.sockets = [];
     this.closed = false;
-    const valid = urls.filter(validTracker);
-    if (!valid.length) throw new Error('No usable tracker is configured.');
-    for (const url of valid) this.connect(url, onMessage, 0);
+    for (const url of TRACKERS) this.connect(url, onMessage, 0);
   }
 
   connect(url, onMessage, drops) {
@@ -210,7 +203,7 @@ function parse(data) {
 
 // Sender: lives in the extension's viewer tab. onState receives
 // { state: 'waiting' | 'request' | 'sending' | 'sent' | 'failed' | 'declined' | 'closed', ... }.
-export async function share({ blob, secret, trackers = DEFAULT_TRACKERS, iceServers = DEFAULT_ICE, onState }) {
+export async function share({ blob, secret, onState }) {
   if (blob.size + 16 > MAX_BYTES) throw new Error('This image is too large to share.');
   const keys = await derive(secret);
   // Encrypted once; every approved recipient would get the same ciphertext,
@@ -232,7 +225,7 @@ export async function share({ blob, secret, trackers = DEFAULT_TRACKERS, iceServ
     pc.close();
   };
 
-  const signal = new Signal(trackers, keys.room, async (msg) => {
+  const signal = new Signal(keys.room, async (msg) => {
     if (!msg.offer || finished || peers.size + opening >= MAX_PEERS || typeof msg.offer_id !== 'string' || seen.has(msg.offer_id)) return;
     // Marked before the await: each tracker relays the same offer.
     seen.add(msg.offer_id);
@@ -249,7 +242,7 @@ export async function share({ blob, secret, trackers = DEFAULT_TRACKERS, iceServ
       opening--;
     }
     if (finished) return;
-    const pc = new RTCPeerConnection({ iceServers });
+    const pc = new RTCPeerConnection({ iceServers: ICE });
     peers.add(pc);
     let opened = false;
     pc.ondatachannel = ({ channel }) => {
@@ -294,7 +287,14 @@ export async function share({ blob, secret, trackers = DEFAULT_TRACKERS, iceServ
         if (toBase64Url(await sha256(theirs)) !== entry.commit) return reject(entry);
         entry.code = await codeFor(pc, theirs, entry.nonce);
         if (entry !== active || finished) return;
-        onState({ state: 'request', code: entry.code, approve: () => send(entry), decline: () => reject(entry, true) });
+        // The code itself stays here: shown on this side, it would invite a
+        // "looks right" instead of asking the recipient for theirs.
+        const approve = (typed) => {
+          if (typed !== entry.code) return false;
+          send(entry);
+          return true;
+        };
+        onState({ state: 'request', approve, decline: () => reject(entry, true) });
       } else if (msg.t === 'done' && entry === active && entry.sending) {
         finished = true;
         onState({ state: 'sent' });
@@ -371,14 +371,14 @@ export async function share({ blob, secret, trackers = DEFAULT_TRACKERS, iceServ
 
 // Receiver: runs on the receiver page. onState receives
 // { state: 'connecting' | 'connected' | 'approval' | 'receiving' | 'received' | 'declined' | 'unreachable', ... }.
-export async function receive({ secret, trackers = DEFAULT_TRACKERS, iceServers = DEFAULT_ICE, onState, timeoutMs = 60_000 }) {
+export async function receive({ secret, onState }) {
   const keys = await derive(secret);
   let pc;
   let opened = false;
   let done = false;
   const offers = new Map();
 
-  const signal = new Signal(trackers, keys.room, async (msg) => {
+  const signal = new Signal(keys.room, async (msg) => {
     const entry = offers.get(msg.offer_id);
     if (!msg.answer || pc || !entry) return;
     try {
@@ -397,7 +397,7 @@ export async function receive({ secret, trackers = DEFAULT_TRACKERS, iceServers 
   });
 
   async function offer() {
-    const peer = new RTCPeerConnection({ iceServers });
+    const peer = new RTCPeerConnection({ iceServers: ICE });
     const channel = peer.createDataChannel('pagesnap', { ordered: true });
     channel.binaryType = 'arraybuffer';
     // Committed to before the sender's nonce is known.
@@ -500,7 +500,7 @@ export async function receive({ secret, trackers = DEFAULT_TRACKERS, iceServers 
   const retry = setInterval(() => { if (!pc) offer().catch(() => {}); }, 5000); // best effort: the next tick tries again
   const expiry = setTimeout(() => {
     if (!pc) finish('No one is sharing on this link. It may have expired, or the sender closed it.');
-  }, timeoutMs);
+  }, NOBODY_MS);
   try {
     await offer();
   } catch (e) {

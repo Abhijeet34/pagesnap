@@ -14,11 +14,6 @@ const secret = location.hash.slice(1);
 // link stops working once used, stopped or expired.
 history.replaceState(null, '', location.pathname + location.search);
 
-// Tests point the page at a local tracker; real links never carry this.
-const params = new URLSearchParams(location.search);
-const local = params.get('tracker');
-const options = local && /^ws:\/\/(127\.0\.0\.1|localhost):\d+$/.test(local) ? { trackers: [local], iceServers: [] } : {};
-
 function fail(heading, text) {
   title.textContent = heading;
   status.textContent = text;
@@ -39,7 +34,6 @@ if (revisited && !secret) {
 } else {
   receive({
     secret,
-    ...options,
     onState(s) {
       if (s.state === 'connecting') {
         status.textContent = 'Connecting to the sender…';
@@ -48,7 +42,7 @@ if (revisited && !secret) {
       } else if (s.state === 'approval') {
         code.textContent = s.code;
         codeBlock.hidden = false;
-        status.textContent = 'Connected. Waiting for the sender to approve.';
+        status.textContent = 'Connected. Waiting for the sender to enter the code.';
       } else if (s.state === 'receiving') {
         codeBlock.hidden = true;
         bar.hidden = false;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Nothing but this page's own files and tracker WebSockets; the image
        arrives over WebRTC and is shown from a blob: URL. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss: ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://tracker.openwebtorrent.com wss://tracker.webtorrent.dev; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <title>Shared screenshot</title>
@@ -19,7 +19,7 @@
       <h1>Receiving a screenshot</h1>
       <p class="status">Connecting to the sender…</p>
       <div class="code-block" hidden>
-        <p>Read this code to the sender. They send the image once it matches.</p>
+        <p>Give this code to the person who sent you the link. They type it in to send the image.</p>
         <div class="code"></div>
       </div>
       <div class="bar" hidden><div class="fill"></div></div>
