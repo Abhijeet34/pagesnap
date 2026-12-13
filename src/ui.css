@@ -79,22 +79,15 @@ svg.icon {
   stroke-linejoin: round;
 }
 
-kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 var(--space-1);
-  font: 11px/1 var(--mono);
-  color: var(--muted);
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-small);
-}
+/* In the capture icons the shaded part is what ends up in the screenshot. */
+.icon .taken { fill: color-mix(in oklch, currentColor 28%, transparent); }
+
+/* Shortcuts are a reminder, so they stay quieter than the label. */
+.keys { color: var(--muted); font-size: 12px; letter-spacing: 0.06em; }
 
 /* Popup */
 
-.popup { width: 248px; padding: var(--space-1); }
+.popup { width: 256px; padding: 6px; }
 
 .modes { list-style: none; margin: 0; padding: 0; }
 
@@ -103,19 +96,21 @@ kbd {
   gap: var(--space-3);
   align-items: center;
   width: 100%;
-  height: 34px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  height: 36px;
+  padding: 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 6px;
   background: none;
   text-align: left;
 }
 
-.modes button svg { color: var(--muted); }
+.modes button svg { width: 18px; height: 18px; color: var(--muted); }
 .modes button span:first-of-type { flex: 1; }
-.modes .keys { display: flex; gap: 2px; }
-.modes button:hover:not(:disabled) { background: var(--hover); }
-.modes button:hover:not(:disabled) svg { color: var(--text); }
+/* This one reaches past the page, unlike the three above it. */
+.modes .apart { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.modes button:hover:not(:disabled), .modes button:focus-visible { background: var(--hover); }
+.modes button:focus-visible { outline-offset: -2px; }
+.modes button:hover:not(:disabled) svg, .modes button:focus-visible svg { color: var(--text); }
 .modes button:disabled { opacity: 0.45; }
 
 .progress {
@@ -204,7 +199,7 @@ kbd {
 .actions > button:hover { background: var(--hover); }
 .actions > button[aria-pressed="true"] { background: var(--hover); }
 
-.actions .split { display: inline-flex; margin-left: var(--space-1); }
+.actions .split { anchor-name: --download; display: inline-flex; margin-left: var(--space-1); }
 .actions .split button { background: var(--ink); color: var(--ink-text); }
 .actions .split button:hover { background: var(--ink); opacity: 0.88; }
 .actions .split .download { border-radius: var(--radius) 0 0 var(--radius); }
@@ -212,36 +207,45 @@ kbd {
   padding: 0 var(--space-2);
   border-radius: 0 var(--radius) var(--radius) 0;
   box-shadow: inset 1px 0 color-mix(in oklch, var(--ink-text) 30%, transparent);
-  anchor-name: --download;
 }
 
 .menu {
   position-anchor: --download;
+  position-try-fallbacks: --window-edge;
   inset: auto;
   top: anchor(bottom);
   right: anchor(right);
-  margin: var(--space-1) 0 0;
-  min-width: 220px;
+  width: 264px;
+  margin: 6px 0 0;
   padding: var(--space-1);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
+  box-shadow: var(--shadow);
 }
 
+/* In a narrow window the buttons sit to the left, and a menu lined up with
+   them would run off the edge. */
+@position-try --window-edge { right: var(--space-2); }
+
 .menu button {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 0;
-  border-radius: var(--radius-small);
+  border-radius: 6px;
   background: none;
   text-align: left;
 }
 
-.menu button:hover { background: var(--hover); }
-.menu small { color: var(--muted); font-size: 12px; }
+.menu button svg { color: var(--muted); }
+.menu button span:first-of-type { flex: 1; }
+.menu button:hover, .menu button:focus-visible { background: var(--hover); }
+.menu button:focus-visible { outline-offset: -2px; }
+.menu small { display: block; color: var(--muted); font-size: 12px; }
 
 .stage { padding: var(--space-6) 0; text-align: center; }
 
@@ -301,6 +305,8 @@ kbd {
   border-radius: var(--radius);
 }
 
+.link-row:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+
 .link-row input {
   flex: 1;
   min-width: 0;
@@ -342,14 +348,23 @@ kbd {
 @keyframes pulse { 50% { opacity: 0.3; } }
 
 .request { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
-.request p { margin: 0; }
+.request label { display: block; }
 
 .code {
+  width: calc(4 * (1ch + 0.3em) + 2 * var(--space-3) + 2px);
   margin: var(--space-3) 0;
-  font: 600 28px/1 var(--mono);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 24px/1 var(--mono);
   letter-spacing: 0.3em;
-  font-variant-numeric: tabular-nums;
 }
+
+.code:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.code-hint { margin: 0 0 var(--space-3); color: var(--error); }
+.code-hint:empty { display: none; }
 
 .request-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
 
@@ -370,6 +385,11 @@ kbd {
 .sent { display: flex; gap: var(--space-2); align-items: center; margin: var(--space-4) 0 0; }
 .sent svg { color: var(--ink); }
 .sheet-foot { display: flex; justify-content: space-between; margin-top: var(--space-6); }
+
+/* Too narrow for the labels: icons only, with the words left for screen readers. */
+@media (max-width: 480px) {
+  .actions > button span, .split .download span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* Window picker */
 

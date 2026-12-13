@@ -1,3 +1,4 @@
+import { arrowKeys } from './menu.js';
 import { setupShare } from './share-ui.js';
 import { getShot } from './store.js';
 
@@ -8,6 +9,12 @@ const detail = document.querySelector('.meta p');
 const stage = document.querySelector('.stage');
 const img = stage.querySelector('img');
 const actions = document.querySelector('.actions');
+
+// The markup names the Mac keys; everywhere else it is Ctrl.
+if (!/mac/i.test(navigator.userAgentData.platform)) {
+  for (const el of document.querySelectorAll('[title*="⌘"]')) el.title = el.title.replace('⌘', 'Ctrl+');
+  document.querySelector('.menu .keys').textContent = 'Ctrl+S';
+}
 
 const shot = await getShot(location.hash.slice(1));
 
@@ -87,6 +94,9 @@ if (!shot) {
 
   const download = document.querySelector('.download');
   const menu = document.querySelector('#formats');
+  arrowKeys(menu);
+  // Opened from the keyboard or not, the arrows and Enter work at once.
+  menu.addEventListener('toggle', (e) => { if (e.newState === 'open') menu.querySelector('button').focus(); });
   const savePng = () => save(shot.blob, 'png');
   download.addEventListener('click', savePng);
   menu.addEventListener('click', async (e) => {
@@ -128,5 +138,5 @@ if (!shot) {
       copyImage();
     }
   });
-  await setupShare(shot);
+  setupShare(shot);
 }
