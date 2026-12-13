@@ -18,7 +18,7 @@ node test/e2e.mjs /path/to/chrome
 PAGESNAP_SHOTS=/tmp/shots npm test   # also saves the popup and viewer as PNGs
 ```
 
-The test loads the extension into a throwaway profile, opens the real popup, and checks the captured pixels, progress, downloads, and a full share between two tabs through a local tracker.
+The test loads a temporary copy of the extension, with only its tracker and receiver addresses pointed at this machine, into a throwaway profile, opens the real popup, and checks the captured pixels, progress, downloads, and a full share between two tabs through a local tracker.
 The headed run answers the window picker with a flag that selects the test's own window by title, so nothing else on screen is captured; on macOS it needs Screen Recording allowed for Brave.
 
 ## Check it worked
