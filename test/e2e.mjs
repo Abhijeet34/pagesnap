@@ -8,7 +8,7 @@
 // Window capture is not covered: it needs the system picker and a human.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const BROWSER = process.argv[2] || process.env.BROWSER || '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
-const EXT = resolve(import.meta.dirname, '..');
+const ROOT = resolve(import.meta.dirname, '..');
 // PAGESNAP_DPR=1.5 exercises fractional pixel ratios, where frame seams show up.
 const DPR = Number(process.env.PAGESNAP_DPR || 2);
 // PAGESNAP_HEADED=1 runs a visible window, which also exercises Window capture:
@@ -73,6 +73,19 @@ PAGES['/stuck'] = `<body style="margin:0">${bands(10, 500)}<script>addEventListe
 // Wider than one 16384-pixel render at 2x: the right edge must be real content.
 PAGES['/verywide'] = `<body style="margin:0;width:9000px;height:600px;background:${BANDS[0]}"><div style="position:absolute;left:8800px;top:0;width:200px;height:600px;background:#ff00ff"></div></body>`;
 PAGES['/wide'] = `<body style="margin:0;width:3000px"><div style="position:absolute;left:0;top:0;width:200px;height:3000px;background:#ff00ff"></div>${bands(6, 500)}</body>`;
+
+PAGES['/snap'] = `<style>html { scroll-snap-type: y mandatory } div { scroll-snap-align: start }</style><body style="margin:0">${bands(12, 400)}</body>`;
+// Scrollbars inside the page: plain, styled the WebKit way, styled both ways
+// (the standard one wins), and a WebKit one inside a plain one.
+PAGES['/bars'] = `<style>.w::-webkit-scrollbar { width: 24px } .w::-webkit-scrollbar-thumb { background: #ff00ff } .s { scrollbar-color: #ff00ff #00ff00 }
+  .p { width: 400px; height: 120px; overflow-y: scroll; background: ${BANDS[1]} }</style><body style="margin:0;background:${BANDS[0]}">
+  ${['p', 'p w', 'p w s'].map((c) => `<div class="${c}"><div style="height:2000px"></div></div>`).join('')}
+  <div class="p" style="height:150px"><div class="p w"><div style="height:2000px"></div></div><div style="height:2000px"></div></div></body>`;
+// <body> as its own scroller, not the window's.
+PAGES['/bodybar'] = `<style>html { overflow: hidden; height: 100% } body { margin: 0; height: 100%; overflow-y: scroll; background: ${BANDS[0]} }</style><body><div style="height:3000px"></div></body>`;
+// Without a doctype <html>'s client size is its own box; the window is wider.
+PAGES['/quirks'] = `<style>html { width: 600px } body { margin: 0 }</style><body><div style="width:900px;height:3000px;background:${BANDS[0]}"></div></body>`;
+PAGES['/modal'] = `<body style="margin:0;background:${BANDS[0]}"><dialog id="d" style="width:600px;height:400px;padding:0;border:0;background:${BANDS[1]}"></dialog><script>d.showModal()</script></body>`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -134,7 +147,10 @@ PAGES['/lazy'] = `<body style="margin:0"><div style="height:5000px;background:${
   <img loading="lazy" src="/lazy.png" width="400" height="300" style="display:block">
   <div style="height:1000px;background:${BANDS[1]}"></div></body>`;
 
-const SHARE_DIR = join(EXT, 'share');
+PAGES['/lazy-pane'] = `<body style="margin:0;height:100vh;overflow:hidden"><div id="pane" style="position:absolute;inset:0;overflow:auto"><div style="height:2000px;background:${BANDS[0]}"></div>
+  <script>pane.addEventListener('scroll', () => { if (pane.scrollTop > 1400 && !i.src) i.src = '/lazy.png'; });</script>
+  <img id="i" width="400" height="300" style="display:block"><div style="height:1000px;background:${BANDS[1]}"></div></div></body>`;
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
@@ -147,7 +163,7 @@ const server = createServer(async (req, res) => {
     const file = pathname === '/share/' ? 'index.html' : pathname.slice('/share/'.length);
     if (!/^[\w.-]+$/.test(file)) return res.writeHead(404).end();
     try {
-      const body = await readFile(join(SHARE_DIR, file));
+      const body = await readFile(join(EXT, 'share', file));
       res.writeHead(200, { 'content-type': TYPES[file.slice(file.lastIndexOf('.'))] || 'application/octet-stream' });
       return res.end(body);
     } catch {
@@ -212,6 +228,31 @@ const trackerUrl = `ws://127.0.0.1:${tracker.address().port}`;
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
+// PAGESNAP_LIVE=1 shares through the real public trackers and STUN servers.
+// PAGESNAP_PUBLISHED=1 goes further and changes nothing at all, so the shipped
+// receiver page, trackers and STUN servers are exactly what is tested.
+// Otherwise everything stays on this machine. The addresses are patched into a
+// throwaway copy, so the product carries no test switch; a patch that no longer
+// matches throws, which also catches a tracker its two policies do not allow.
+const PUBLISHED = process.env.PAGESNAP_PUBLISHED === '1';
+const LIVE = PUBLISHED || process.env.PAGESNAP_LIVE === '1';
+const EXT = await mkdtemp(join(tmpdir(), 'pagesnap-ext-'));
+for (const part of ['manifest.json', 'icons', 'share', 'src']) await cp(join(ROOT, part), join(EXT, part), { recursive: true });
+async function patch(file, from, to) {
+  const text = await readFile(join(EXT, file), 'utf8');
+  if (!text.includes(from)) throw new Error(`${file} no longer contains ${from}`);
+  await writeFile(join(EXT, file), text.replace(from, to));
+}
+if (!PUBLISHED) await patch('src/config.js', 'https://abhijeet34.github.io/pagesnap/', `${origin}/share/`);
+if (!LIVE) {
+  const list = (await readFile(join(EXT, 'share/p2p.js'), 'utf8')).match(/^const TRACKERS = \[(.+)\];$/m)[1];
+  const hosts = list.replaceAll(/[',]/g, '');
+  await patch('share/p2p.js', list, `'${trackerUrl}'`);
+  await patch('share/p2p.js', (await readFile(join(EXT, 'share/p2p.js'), 'utf8')).match(/^const ICE = .+$/m)[0], 'const ICE = [];');
+  await patch('share/index.html', `connect-src ${hosts};`, `connect-src ${trackerUrl};`);
+  await patch('manifest.json', `connect-src data: ${hosts};`, `connect-src data: ${trackerUrl};`);
+}
+
 const profile = await mkdtemp(join(tmpdir(), 'pagesnap-e2e-'));
 const browser = spawn(BROWSER, [
   // A visible window is colour-managed to the display's profile; sRGB keeps the
@@ -246,7 +287,7 @@ try {
     }
   };
   await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'service_worker' }] });
-  const { id: extId } = await cdp.send('Extensions.loadUnpacked', { path: EXT });
+  const { id: extId } = await cdp.send('Extensions.loadUnpacked', { path: EXT, enableInIncognito: true });
   // A trigger sent before the service worker registers opens the popup but
   // grants no activeTab, so wait for the worker first.
   await waitFor(async () => (await cdp.send('Target.getTargets')).targetInfos
@@ -358,19 +399,21 @@ try {
         await sleep(40);
       }
     })();
+    const started = performance.now();
     if (beforeViewer) await beforeViewer(page);
     const viewer = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer')
       .catch(async (e) => {
         const popupState = await evaluate(popupSession, 'document.querySelector(".status").textContent + " | disabled=" + document.querySelector("button").disabled').catch((err) => `popup gone (${err.message.slice(0, 40)})`);
         throw new Error(`${e.message}; badge: ${await extensionError()}; popup: ${popupState}; worker log:\n  ${workerLog.join('\n  ')}`);
       });
+    if (!beforeViewer) console.log(`     ${path} ${mode} took ${((performance.now() - started) / 1000).toFixed(1)} s`);
     const viewerSession = await attach(viewer.targetId);
     await waitFor(() => evaluate(viewerSession, 'document.querySelector("main img")?.complete && document.querySelector("main img").naturalWidth > 0'), 'image');
     await shoot(viewerSession, `viewer-${mode}`);
     watching = false;
     await watcher;
     const state = await evaluate(page, `({ y: scrollY, pane: document.getElementById('pane')?.scrollTop ?? 0 })`);
-    return { viewer: viewerSession, page: { ...state, session: page }, progress, viewerTarget: viewer.targetId };
+    return { viewer: viewerSession, page: { ...state, session: page }, progress };
   }
 
   // Returns [width, height, hex at each [x, y] in image pixels].
@@ -502,21 +545,21 @@ try {
 
   // Switching tabs mid-capture fails cleanly instead of stitching another tab
   // into the image, and leaves the page as it was.
-  {
+  for (const mode of ['scroll', 'full']) {
     const { targetId, page, popupSession, seen } = await openPopup('/tall');
-    await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => { chrome.runtime.sendMessage({ type: 'capture', mode: 'scroll', tabId: t.id }); })`);
-    await sleep(1500);
+    await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => { chrome.runtime.sendMessage({ type: 'capture', mode: '${mode}', tabId: t.id }); })`);
+    await sleep(mode === 'full' ? 800 : 1500);
     const other = await cdp.send('Target.createTarget', { url: origin + '/wide' });
     const error = await waitFor(async () => {
       const title = await extensionError();
       return title !== 'PageSnap' && title;
     }, 'capture error', 20_000).catch(() => 'no error reported');
     const viewer = (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#') && !t.url.endsWith('#none'));
-    check('tab switch: capture aborted with an error', !viewer && /switched|hidden/i.test(error), error);
+    check(`tab switch, ${mode}: capture aborted with an error`, !viewer && /switched|hidden/i.test(error), error);
     await cdp.send('Target.activateTarget', { targetId });
     await sleep(500);
     const left = await evaluate(page, `({ marks: document.querySelectorAll('[data-pagesnap-hide],[data-pagesnap-unstick]').length, y: scrollY })`);
-    check('tab switch: page restored', left.marks === 0 && left.y === 0, JSON.stringify(left));
+    check(`tab switch, ${mode}: page restored`, left.marks === 0 && left.y === 0, JSON.stringify(left));
     await cdp.send('Target.closeTarget', { targetId: other.targetId });
   }
 
@@ -553,6 +596,13 @@ try {
     check('progress: popup showed rising percentages', percents.length >= 2 && percents.at(-1) > percents[0], progress.join(' | '));
   }
 
+  // Stitching waits for an image that is still loading when it scrolls into view.
+  {
+    const { viewer } = await capture('/lazy-pane', 'full');
+    const [w, h, colors] = await sample(viewer, [[200 * DPR, 2150 * DPR]]);
+    check('lazy in an inner pane: image loaded in the capture', colors[0] === LAZY, `${w}x${h} ${colors[0]}`);
+  }
+
   // Viewer: 100% is one image pixel per device pixel, Fit never enlarges, and
   // both download formats keep the full resolution.
   {
@@ -568,6 +618,19 @@ try {
       return { apart: a.bottom <= b.top, fits, scrolls: m.scrollHeight > m.clientHeight };
     })()`);
     await evaluate(viewer, 'document.querySelector("#formats").hidePopover()');
+    const press = (session, key) => cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key }, session);
+    await evaluate(viewer, 'document.querySelector("#formats").showPopover()');
+    await waitFor(() => evaluate(viewer, 'document.activeElement.dataset.format === "png"'), 'menu focus');
+    await press(viewer, 'ArrowDown');
+    const reached = await evaluate(viewer, 'document.activeElement.dataset.format');
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 600, deviceScaleFactor: DPR, mobile: false }, viewer);
+    await sleep(300);
+    await shoot(viewer, 'viewer-menu-narrow');
+    const narrow = await evaluate(viewer, '(({ left, right }) => ({ left, right, width: innerWidth }))(document.querySelector("#formats").getBoundingClientRect())');
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
+    await evaluate(viewer, 'document.querySelector("#formats").hidePopover()');
+    check('viewer menu: arrow keys move through it', reached === 'jpeg', reached);
+    check('viewer menu: stays on screen in a narrow window', narrow.left >= 0 && narrow.right <= narrow.width, JSON.stringify(narrow));
     check('viewer menu: items neither overlap nor scroll', menu.apart && menu.fits && !menu.scrolls, JSON.stringify(menu));
     const css = (q) => evaluate(viewer, `(() => { const i = document.querySelector('main img'); return ${q}; })()`);
     await evaluate(viewer, 'document.querySelector(".zoom").click()');
@@ -613,22 +676,11 @@ try {
   // agree on the code, the bytes arrive intact, nothing readable crosses the
   // tracker, and the key leaves the recipient's address bar.
   {
-    const { viewer, viewerTarget } = await capture('/long', 'visible');
-    // PAGESNAP_LIVE=1 uses the real public trackers and STUN servers, as
-    // shipped links do; otherwise everything stays on this machine.
-    // PAGESNAP_PUBLISHED=1 goes further: no overrides at all, so the shipped
-    // receiver page, trackers and STUN servers are exactly what is tested.
-    const LIVE = process.env.PAGESNAP_LIVE === '1' || process.env.PAGESNAP_PUBLISHED === '1';
-    const receiverUrl = LIVE ? `${origin}/share/` : `${origin}/share/?tracker=${encodeURIComponent(trackerUrl)}`;
-    if (process.env.PAGESNAP_PUBLISHED !== '1') {
-      await evaluate(viewer, `chrome.storage.local.set(${JSON.stringify(LIVE ? { receiverUrl } : { receiverUrl, trackers: [trackerUrl], iceServers: [] })})`);
-    }
-    await evaluate(viewer, 'location.reload()');
-    await sleep(300);
-    const sender = await attach(viewerTarget);
+    const { viewer } = await capture('/long', 'visible');
+    const sender = viewer;
     await waitFor(() => evaluate(sender, '!document.querySelector(".share")?.hidden'), 'share button');
     const original = await evaluate(sender, `(async () => {
-      const blob = await (await fetch(document.querySelector('main img').src)).blob();
+      const { blob } = await (await import('/src/store.js')).getShot(location.hash.slice(1));
       return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('');
     })()`);
 
@@ -652,16 +704,20 @@ try {
       return !e.defaultPrevented;
     })()`);
     check('share: Cmd+C in the link field copies the link, not the image', fieldKeepsCopy);
-    check('share: link carries only a 22-character key in the fragment', /#[A-Za-z0-9_-]{22}$/.test(link), link.replace(/#.*/, '#…'));
+    check('share: link carries only a 256-bit key in the fragment', /#[A-Za-z0-9_-]{43}$/.test(link), link.replace(/#.*/, '#…'));
     const receiver = await openReceiver(link);
     const cleared = await waitFor(() => evaluate(receiver, 'location.hash === "" && location.href.startsWith("http")'), 'key cleared', 5000).catch(() => false);
     check('share: key removed from the recipient\'s address bar', cleared, await evaluate(receiver, 'location.href.replace(/#.+/, "#…")'));
     const receiverCode = await waitFor(() => evaluate(receiver, 'document.querySelector(".code").textContent || null'), 'receiver code', 20_000);
-    const senderCode = await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden && document.querySelector(".sheet .code").textContent'), 'sender code', 20_000);
-    check('share: both sides show the same code', /^\d{4}$/.test(receiverCode) && receiverCode === senderCode, `${senderCode} / ${receiverCode}`);
+    await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden'), 'request', 20_000);
+    check('share: the sender is asked for the code, not shown it', /^\d{4}$/.test(receiverCode) && !(await evaluate(sender, `document.querySelector(".sheet").textContent.includes("${receiverCode}")`)), receiverCode);
+    const enter = (code) => evaluate(sender, `document.querySelector(".sheet .code").value = "${code}"; document.querySelector(".sheet .send").click()`);
+    await enter(receiverCode === '0000' ? '0001' : '0000');
+    await sleep(1000);
+    check('share: a wrong code sends nothing and says so', await evaluate(receiver, 'document.querySelector(".bar").hidden && document.querySelector(".result").hidden') && await evaluate(sender, 'document.querySelector(".code-hint").textContent.startsWith("That is not the code")'));
     await shoot(sender, 'share-request');
     await shoot(receiver, 'receiver-code');
-    await evaluate(sender, 'document.querySelector(".sheet .send").click()');
+    await enter(receiverCode);
     await waitFor(() => evaluate(receiver, '!document.querySelector(".result").hidden'), 'image received', 20_000);
     // The receiver page's CSP rightly blocks fetch(), so the bytes are checked
     // the way a recipient gets them: through its Download link.
@@ -683,19 +739,18 @@ try {
     await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
     const secondLink = await openShare();
     const second = await openReceiver(secondLink);
-    const firstCode = await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden && document.querySelector(".sheet .code").textContent'), 'second request', 20_000);
+    await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden'), 'second request', 20_000);
     // A second recipient arriving now must wait its turn, not be dropped.
     const third = await openReceiver(secondLink);
     await waitFor(() => evaluate(third, 'document.querySelector(".status")?.textContent.startsWith("Connected")'), 'third connected', 20_000);
-    const secondCode = await evaluate(second, 'document.querySelector(".code").textContent');
-    check('share: the request shows the recipient\'s code', firstCode === secondCode, `${firstCode} / ${secondCode}`);
     await evaluate(sender, 'document.querySelector(".sheet .decline").click()');
     const declined = await waitFor(() => evaluate(second, 'document.querySelector("h1").textContent.includes("declined") && document.querySelector("h1").textContent'), 'declined', 10_000);
     check('share: declined recipient receives nothing', declined && (await evaluate(second, 'document.querySelector(".result").hidden')), declined);
     const thirdCode = await waitFor(() => evaluate(third, 'document.querySelector(".code").textContent || null'), 'third code', 20_000);
-    const queued = await waitFor(() => evaluate(sender, `!document.querySelector(".request").hidden && document.querySelector(".sheet .code").textContent === ${JSON.stringify(thirdCode)}`), 'queued request', 20_000).catch(() => false);
-    check('share: a recipient who arrived meanwhile is shown next', queued, thirdCode);
-    await evaluate(sender, 'document.querySelector(".sheet .decline").click()');
+    const queued = await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden'), 'queued request', 20_000).catch(() => false);
+    await enter(thirdCode);
+    const reached = await waitFor(() => evaluate(third, '!document.querySelector(".result").hidden'), 'third receives', 20_000).catch(() => false);
+    check('share: a recipient who arrived meanwhile is next, and their code works', queued && reached, thirdCode);
 
     // Keyless arrivals name their real cause rather than one generic error.
     await evaluate(second, 'location.reload()');
@@ -709,17 +764,154 @@ try {
       .catch(() => evaluate(bare, 'document.querySelector("h1")?.textContent'));
     check('share: a link without its key says so', keyless === 'This link has no key', keyless);
     await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
+    const old = await openReceiver(link.replace(/#.*/, `#${'A'.repeat(22)}`));
+    await sleep(500);
+    check('share: a 22-character key from an older extension still connects', (await evaluate(old, 'document.querySelector("h1").textContent')) === 'Receiving a screenshot');
+  }
+
+  // Browser zoom: full resolution, and tiles of a tall page in their places.
+  for (const [path, zoom, height, n] of [['/long', 1.25, 6000, 12], ['/tall', 0.8, 20000, 10]]) {
+    const { page, popupSession, seen } = await openPopup(path);
+    const setZoom = (session, z) => evaluate(session, `chrome.tabs.query({}).then((ts) => Promise.all(ts.filter((t) => t.url?.startsWith(${JSON.stringify(origin + path)})).map((t) => chrome.tabs.setZoom(t.id, ${z}))))`);
+    await setZoom(popupSession, zoom);
+    const dpr = await waitFor(async () => { const d = await evaluate(page, 'devicePixelRatio'); return d !== DPR && d; }, 'zoom');
+    await evaluate(popupSession, 'document.querySelector("[data-mode=full]").click()');
+    const target = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'zoomed viewer');
+    const viewer = await attach(target.targetId);
+    await waitFor(() => evaluate(viewer, 'document.querySelector("main img")?.complete && document.querySelector("main img").naturalWidth > 0'), 'image');
+    const [w, h] = await sample(viewer, []);
+    const [, , colors] = await sample(viewer, BANDS.slice(0, n).map((_, i) => [5, Math.round((i + 0.5) * h / n)]));
+    check(`full at ${zoom * 100}% zoom: full resolution`, Math.abs(h - Math.min(height * dpr, 32767)) <= 2, `${w}x${h} at ratio ${dpr}`);
+    check(`full at ${zoom * 100}% zoom: every band at its offset`, BANDS.slice(0, n).every((c, i) => colors[i] === c), colors.join(' '));
+    await setZoom(viewer, 1).catch(() => {}); // the zoom is per origin, and the next page expects none
+    await evaluate(viewer, 'chrome.tabs.query({}).then((ts) => Promise.all(ts.map((t) => chrome.tabs.setZoom(t.id, 1).catch(() => {}))))');
+  }
+
+  // Sections shorter than the window that snap into place.
+  {
+    const { viewer, page } = await capture('/snap', 'scroll');
+    const [w, h] = await sample(viewer, []);
+    const bad = await strays(viewer, 20, BANDS);
+    const [, , colors] = await sample(viewer, BANDS.map((_, i) => [20, (i * 400 + 200) * DPR]));
+    check('scroll snap: every section, no gaps', h === 4800 * DPR && bad.length === 0 && BANDS.every((c, i) => colors[i] === c), `${w}x${h}, ${bad.length} stray px`);
+    check('scroll snap: page style restored', (await evaluate(page.session, 'document.documentElement.getAttribute("style") || ""')) === '');
+  }
+
+  // A pinched page shows only its magnified part, so stitching it would be wrong.
+  {
+    const { popupSession } = await openPopup('/long', (p) => cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }, p));
+    const { error } = await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'scroll', tabId: t.id }))`);
+    check('scroll while pinch-zoomed: refused with the remedy', /Pinch the page back/.test(error), error);
+  }
+
+  // A browser page: Full page cannot run, and the popup opened next explains a
+  // failure it was not there to see. The shown keys are the bound ones.
+  {
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'chrome://version/' });
+    const tab = await waitFor(async () => (await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] })).targetInfos.find((t) => /^\w+:\/\/version/.test(t.url)), 'browser page');
+    const popupOn = async () => {
+      const before = new Set((await targets()).map((t) => t.targetId));
+      await cdp.send('Extensions.triggerAction', { id: extId, targetId: tab.targetId });
+      const popup = await waitFor(async () => (await targets()).find((t) => !before.has(t.targetId) && t.url.endsWith('/src/popup.html')), 'popup');
+      const session = await attach(popup.targetId);
+      await waitFor(() => evaluate(session, 'document.readyState === "complete"'), 'popup ready');
+      await sleep(300);
+      return { session, id: popup.targetId };
+    };
+    const first = await popupOn();
+    const keys = await evaluate(first.session, `chrome.commands.getAll().then((all) => ['full', 'visible', 'area', 'window'].every((m) =>
+      document.querySelector('[data-mode=' + m + '] .keys').textContent === (all.find((c) => c.name === m).shortcut || '')))`);
+    check('popup: shows the shortcuts that are really bound', keys, await evaluate(first.session, '[...document.querySelectorAll(".keys")].map((k) => k.textContent || "none").join(" ")'));
+    const focused = [];
+    for (const key of ['ArrowDown', 'ArrowDown', 'End', 'ArrowDown', 'ArrowUp']) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key }, first.session);
+      focused.push(await evaluate(first.session, 'document.activeElement.dataset.mode'));
+    }
+    check('popup: arrow keys move through the modes', focused.join(' ') === 'full visible window full window', focused.join(' '));
+    const { error } = await evaluate(first.session, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'full', tabId: t.id }))`);
+    check('browser page: full page says what still works', /Visible area still works/.test(error), error);
+    await cdp.send('Target.closeTarget', { targetId: first.id });
+    const second = await popupOn();
+    const shown = await evaluate(second.session, 'document.querySelector(".status").textContent');
+    check('popup: explains a failure from before it opened', shown === error, shown);
+    check('popup: and clears the badge', (await evaluate(second.session, 'chrome.action.getBadgeText({})')) === '');
+    const seen = new Set((await targets()).map((t) => t.targetId));
+    await evaluate(second.session, 'void document.querySelector("[data-mode=visible]").click()');
+    const got = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer', 10_000).catch(() => null);
+    check('browser page: visible area works', got);
+    await cdp.send('Target.closeTarget', { targetId });
+  }
+
+  // Shots expire without PageSnap being opened: an alarm deletes them.
+  {
+    const { viewer } = await capture('/long', 'visible');
+    const due = await evaluate(viewer, 'chrome.alarms.get("prune").then((a) => a && (a.scheduledTime - Date.now()) / 3600000)');
+    check('expiry: a deletion is scheduled within a day', due > 0 && due <= 24.01, `${due?.toFixed(2)} h`);
+    const left = await evaluate(viewer, `new Promise((resolve) => {
+      indexedDB.open('pagesnap').onsuccess = ({ target: { result: db } }) => {
+        const count = () => new Promise((r) => { db.transaction('shots').objectStore('shots').count().onsuccess = (e) => r(e.target.result); });
+        const store = db.transaction('shots', 'readwrite').objectStore('shots');
+        store.openCursor().onsuccess = async ({ target: { result: cursor } }) => {
+          if (cursor) { cursor.update({ ...cursor.value, created: Date.now() - 25 * 3600000 }); return cursor.continue(); }
+          await chrome.alarms.create('prune', { when: Date.now() + 100 });
+          for (let i = 0; i < 100 && await count(); i++) await new Promise((r) => setTimeout(r, 100));
+          resolve(await count());
+        };
+      };
+    })`);
+    check('expiry: the alarm deletes old shots', left === 0, `${left} left`);
+    // The state only: writing would replace the clipboard of whoever runs this.
+    check('viewer: may copy without the clipboard permission', (await evaluate(viewer, 'navigator.permissions.query({ name: "clipboard-write" }).then((p) => p.state)')) === 'granted');
   }
 
   // Visible area.
   {
     let viewport;
     const { viewer } = await capture('/long', 'visible', async (page) => {
-      viewport = await evaluate(page, '[innerWidth, innerHeight]');
+      viewport = await evaluate(page, '[document.documentElement.clientWidth, innerHeight]');
     });
     const [w, h, colors] = await sample(viewer, [[20, 30 * DPR], [20, 300 * DPR]]);
-    check('visible: viewport size', Math.abs(w - viewport[0] * DPR) <= 1 && Math.abs(h - viewport[1] * DPR) <= 1, `${w}x${h}`);
+    check('visible: viewport size, without the window scrollbar', Math.abs(w - viewport[0] * DPR) <= 1 && Math.abs(h - viewport[1] * DPR) <= 1, `${w}x${h}`);
     check('visible: content', colors[0] === HEADER && colors[1] === BANDS[0], colors.join(' '));
+  }
+
+  // Scrollbars inside the page disappear without moving anything.
+  for (const mode of ['visible', 'full']) {
+    const { viewer, page } = await capture('/bars', mode);
+    const bars = await evaluate(page.session, '[...document.querySelectorAll(".p")].map((el) => el.offsetWidth - el.clientWidth)');
+    const bad = (await Promise.all([378, 394, 399].map((x) => strays(viewer, x * DPR, [BANDS[0], BANDS[1]])))).flat();
+    check(`${mode}: no scrollbars inside the page`, bars[0] > 0 && bars[1] === 24 && bad.length === 0, `bars ${bars} px, ${bad.length} stray px ${bad.slice(0, 2)}`);
+    check(`${mode}: page left unmarked`, await evaluate(page.session, 'document.querySelectorAll("[data-pagesnap-bar]").length === 0'));
+  }
+  // Hiding them must not change their width, which would reflow the text.
+  {
+    const widths = () => [...document.querySelectorAll('.p')].map((el) => el.clientWidth).join(' ');
+    const { page, popupSession } = await openPopup('/bars');
+    const before = await evaluate(page, `(${widths})()`);
+    const during = await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(async ([t]) => {
+      const target = { tabId: t.id };
+      await chrome.scripting.executeScript({ target, files: ['src/page.js'] });
+      const [{ result }] = await chrome.scripting.executeScript({ target, func: async () => {
+        await globalThis.__pagesnap.bare();
+        const now = [...document.querySelectorAll('.p')].map((el) => el.clientWidth).join(' ');
+        globalThis.__pagesnap.restore();
+        return now;
+      } });
+      return result;
+    })`);
+    check('scrollbars keep their room while hidden', before === during, `${before} / ${during}`);
+  }
+  {
+    const { viewer } = await capture('/bodybar', 'visible');
+    const [w] = await sample(viewer, []);
+    const bad = await strays(viewer, w - 4, [BANDS[0]]);
+    check('visible: no scrollbar of a scrolling <body>', bad.length === 0, `${bad.length} stray px of ${w} wide`);
+  }
+  for (const mode of ['visible', 'scroll']) {
+    const { viewer, page } = await capture('/quirks', mode);
+    const [w] = await sample(viewer, []);
+    const window = await evaluate(page.session, 'document.scrollingElement.clientWidth');
+    check(`${mode}: a narrow <html> without a doctype loses nothing`, window > 900 && Math.abs(w - window * DPR) <= 1, `${w} px for ${window} css px`);
   }
 
   // Area: drag a rectangle; the overlay must be gone from the crop.
@@ -740,6 +932,22 @@ try {
     const [w, h, colors] = await sample(viewer, [[10, 10], [100 * DPR, 75 * DPR], [195 * DPR, 145 * DPR]]);
     check('area: crop size', w === Math.round(200 * DPR) && h === Math.round(150 * DPR), `${w}x${h}`);
     check('area: no overlay tint in the crop', colors.every((c) => c === BANDS[0]), colors.join(' '));
+  }
+
+  // An open modal dialog disables everything outside it, so the overlay has to
+  // open above it, and the dialog has to survive.
+  {
+    const { viewer, page } = await capture('/modal', 'area', async (p) => {
+      await waitFor(() => evaluate(p, 'document.documentElement.children.length > 2'), 'area overlay');
+      const mouse = (type, x, y, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 }, p);
+      await mouse('mousePressed', 400, 250, 1);
+      await mouse('mouseMoved', 500, 300, 1);
+      await mouse('mouseMoved', 600, 350, 1);
+      await mouse('mouseReleased', 600, 350, 0);
+    });
+    const [w, h, colors] = await sample(viewer, [[20, 20]]);
+    check('area over a modal dialog: the dialog, without overlay tint', w === 200 * DPR && h === 100 * DPR && colors[0] === BANDS[1], `${w}x${h} ${colors[0]}`);
+    check('area over a modal dialog: dialog still open, overlay gone', await evaluate(page.session, 'document.querySelector("#d").matches(":modal") && document.querySelectorAll("dialog").length === 1'));
   }
 
   // A page that deletes the overlay must not lock area capture until reload.
@@ -788,6 +996,7 @@ try {
   if (browser.exitCode === null && browser.signalCode === null) browser.kill('SIGKILL');
   server.close();
   tracker.close();
+  await rm(EXT, { recursive: true, force: true });
   await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch((e) => console.error(`Could not delete the test profile ${profile}: ${e.message}`));
 }
 
