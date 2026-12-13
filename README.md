@@ -1,21 +1,37 @@
 # PageSnap
 
-Chromium screenshot extension: full page, visible, area and window capture, with peer-to-peer share links
+A Chromium screenshot extension that captures whole pages and shares them peer to peer, never uploaded.
 
-For anyone on Brave, Chrome or Edge who wants a whole page, an area or a window as a full-resolution PNG or JPG, and a way to hand it to one person without uploading it anywhere.
-No dependencies, no build step, and nothing leaves the browser unless you press Share.
+Most screenshot tools stop at what is on screen, and sharing one means uploading it.
+PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, and Share sends the image to one person's browser.
+Full page uses the browser's debugging permission and briefly shows its "started debugging" bar.
+[Install](#install) it from source; [Limits](#limits) says what it cannot capture or hide.
+
+![PageSnap's share dialog over a captured test page, with a one-time abhijeet34.github.io link and the 4-digit code to compare before pressing Send](docs/images/share-request.png)
+
+- **The whole page in one image**, below the fold included, fixed header shown once.
+- **Full resolution**, PNG or JPG, up to the browser's 32,767-pixel height limit.
+- **Nothing is uploaded**: an encrypted browser-to-browser link; peer-finding servers see both IP addresses, the time and roughly the size.
+- **A code to catch an impostor**: you send only if both screens show the same 4 digits.
+- **No dependencies, no build step**: plain JavaScript.
 
 ## Install
+
+Clone it, then load the folder as an unpacked extension; nothing outside the browser changes.
 
 ```sh
 git clone https://github.com/Abhijeet34/pagesnap.git
 ```
 
-1. Open `brave://extensions` (or `chrome://extensions`) and turn on Developer mode.
-2. Click "Load unpacked" and choose this folder.
-3. Pin PageSnap to the toolbar. Change shortcuts at `brave://extensions/shortcuts`.
+1. Open `brave://extensions` (or `chrome://extensions`, `edge://extensions`) and turn on Developer mode.
+1. Click "Load unpacked" and choose the `pagesnap` folder.
+1. Pin PageSnap to the toolbar.
+
+To remove it, click Remove on its card on the same page.
 
 ## Usage
+
+Click the toolbar icon, or press a shortcut:
 
 | Option | Shortcut | What you get |
 | --- | --- | --- |
@@ -24,20 +40,25 @@ git clone https://github.com/Abhijeet34/pagesnap.git
 | Select area | `Alt+Shift+A` | Drag a rectangle; `Esc` cancels. |
 | Window or screen | none | Any window or screen, from the system picker. |
 
+Change the shortcuts at `brave://extensions/shortcuts`; a fifth, a full-page capture by scrolling, has none until you set one.
+
 The popup and the toolbar badge show progress while a capture runs.
-Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Copy (`⌘C`), Download as PNG (`⌘S`) or JPG, both at full resolution, and Share.
-Shots stay in the browser's local storage and are deleted after 24 hours or once there are more than 20.
+Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`) or JPG.
+Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20.
 
-Share makes a one-time link, like `https://<receiver page>/#<22 characters>`.
-The image goes straight from your open viewer tab to the person who opens it, over an encrypted WebRTC connection; nothing is uploaded or stored anywhere.
+Share makes a one-time link to send to one person, such as `https://abhijeet34.github.io/pagesnap/#<22 characters>`.
+When they open it, ask for the code on their screen and press Send only if it matches yours; keep the viewer tab open until the image arrives.
+The code is mixed from both ends of the connection, so someone else who got hold of the link and sits between you would show a different one.
 
-To watch every mode work before you rely on it, the end-to-end test loads the extension into a throwaway headless Brave profile and checks the captured pixels and a full share between two tabs:
+### Watch every mode work first
+
+The end-to-end test loads the extension into a throwaway headless Brave profile, checks the captured pixels, and runs a full share between two tabs; it needs Node.js and Brave, or another Chromium passed as `node test/e2e.mjs /path/to/browser`:
 
 ```sh
-npm test
+cd pagesnap && npm test
 ```
 
-It prints one `ok` line per check, 64 at each of two pixel ratios, and ends each pass with `all passed`; it took 3 minutes 43 seconds on this branch.
+It prints one `ok` line per check, 64 at each of two screen pixel ratios, and ends each pass with `all passed`; it took 3 minutes 6 seconds on a Mac.
 The first lines:
 
 ```text
@@ -46,19 +67,29 @@ ok   full: fixed header at the top  (#ff0000)
 ok   full: every band at its offset  (#1e88e5 #43a047 #fdd835 #8e24aa #00acc1 #f4511e #6d4c41 #3949ab #c0ca33 #d81b60 #00897b #5e35b1)
 ```
 
+## Limits
+
+- Chromium browsers 116 or newer only; not Firefox or Safari.
+- Browser pages (`brave://`, `chrome://`, the extension store) cannot be captured.
+- Full page shows the browser's "started debugging this browser" bar for a moment; the scrolling capture avoids it.
+- Pages taller than 32,767 pixels are scaled down to fit the browser's limit, and the viewer says so.
+- Sharing hides the image, not the connection: the public peer-finding servers that introduce the two browsers see both IP addresses, the time and roughly the size.
+- A small share of networks block direct connections; there is no relay, so those shares fail and the recipient's page says so.
+- Window or screen on macOS needs the browser allowed under Screen Recording in System Settings.
+
 ## Documentation
 
-- [How capture works](docs/explanation/capture.md): what each capture mode does, and the known limits, from the debugging bar to pages taller than 32767 px.
-- [How sharing works](docs/explanation/sharing.md): what a share link guarantees, what the trackers can still see, and the receiver page.
-- [Test PageSnap](docs/how-to/develop.md): the headless, headed, live-tracker and published-receiver test runs.
+- [What each capture mode does, and every case where capture falls short](docs/explanation/capture.md)
+- [What a share link guarantees, what it cannot hide, and the page the recipient opens](docs/explanation/sharing.md)
+- [Run the headless, headed and live-share tests before sending a change](docs/how-to/develop.md)
 
 ## Contributing, security and support
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how a change is proposed, [SECURITY.md](SECURITY.md) how to report a vulnerability privately, and [SUPPORT.md](SUPPORT.md) where each kind of question goes.
-[AGENTS.md](AGENTS.md) holds the build, test and rules a change is held to.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how a change is proposed, and [AGENTS.md](AGENTS.md) holds the build and test rules a change is held to.
+[SECURITY.md](SECURITY.md) gives the private route for reporting a vulnerability; never open a public issue for one.
+[SUPPORT.md](SUPPORT.md) says where a bug report, a feature request or a question goes, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies in every project space.
 
 ## Licence
 
-MIT.
-See [LICENSE](LICENSE).
+MIT; see [LICENSE](LICENSE).
 Interface icons are from [Lucide](https://lucide.dev) 0.460.0, ISC licence (`icons/LUCIDE-LICENSE`).
