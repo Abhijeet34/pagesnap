@@ -1,4 +1,4 @@
-# PageSnap
+# <picture><source media="(prefers-color-scheme: dark)" srcset=".github/brand/header-dark.svg"><img alt="PageSnap" src=".github/brand/header-light.svg"></picture>
 
 A Chromium screenshot extension that captures whole pages and shares them peer to peer, never uploaded.
 
