@@ -142,15 +142,16 @@ globalThis.__pagesnap = (() => {
   // cropped off instead. Bars styled only the WebKit way get the same treatment
   // in kind, because scrollbar-color, their own or inherited from a pane around
   // them, would switch that styling off and change their width.
-  function hideBars() {
+  function hideBars({ windows = false } = {}) {
     // <body>'s overflow is the window's unless <html> has its own.
     const { overflowX: rootX, overflowY: rootY } = getComputedStyle(document.documentElement);
     const bodyIsWindow = rootX === 'visible' && rootY === 'visible';
     const marks = [];
     for (const el of elements()) {
-      if (el === document.documentElement || (el === document.body && bodyIsWindow)) continue;
+      const isWindow = el === document.documentElement;
+      if ((isWindow && !windows) || (el === document.body && bodyIsWindow)) continue;
       const style = getComputedStyle(el);
-      if (!/auto|scroll/.test(style.overflowX + style.overflowY)) continue;
+      if (!isWindow && !/auto|scroll/.test(style.overflowX + style.overflowY)) continue;
       const webkit = style.scrollbarColor === 'auto' && style.scrollbarWidth === 'auto' && getComputedStyle(el, '::-webkit-scrollbar').width !== 'auto';
       marks.push([el, webkit ? 'styled' : 'plain']);
     }
@@ -183,29 +184,36 @@ globalThis.__pagesnap = (() => {
 
   // Smooth scrolling would still be moving when the frame is taken, and a
   // snapping page would jump past the requested offset and leave a gap.
+  // The full-page render has no window scrollbar; without its gutter the page
+  // would be laid out that much wider than measured and lose its right edge.
   const STILL = { 'scroll-behavior': 'auto', 'scroll-snap-type': 'none' };
+  const GUTTER = { 'scrollbar-gutter': 'stable' };
 
   function hold(el) {
     // The document's scroll styles live on <html>, even in quirks mode, where
     // the element that scrolls it is <body>.
     const { style } = el === rootScroller() ? document.documentElement : el;
+    const barred = el === rootScroller() && el.clientWidth < innerWidth;
+    const overrides = { ...STILL, ...(barred && GUTTER) };
     saved = {
       el,
       style,
       top: el.scrollTop,
       left: el.scrollLeft,
-      before: Object.keys(STILL).map((name) => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]),
+      before: Object.keys(overrides).map((name) => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]),
     };
-    for (const [name, value] of Object.entries(STILL)) style.setProperty(name, value, 'important');
+    for (const [name, value] of Object.entries(overrides)) style.setProperty(name, value, 'important');
     hideBars();
     arm();
   }
 
   return {
     // Visible and area: no scrollbars, and the size without the window's own.
-    async bare() {
+    // A window or screen capture cannot crop that one off, so `windows` turns
+    // it transparent as well.
+    async bare(options) {
       arm();
-      hideBars();
+      hideBars(options);
       await nextFrame();
       const { clientWidth, clientHeight } = rootScroller();
       return { width: clientWidth, height: Math.min(clientHeight, innerHeight), viewportWidth: innerWidth, viewportHeight: innerHeight, pinch: visualViewport.scale };
@@ -219,7 +227,7 @@ globalThis.__pagesnap = (() => {
       hold(rootScroller());
       scrollTo(0, 0);
       await nextFrame();
-      return { inner: false, dpr: devicePixelRatio };
+      return { inner: false, dpr: devicePixelRatio, wide: matchMedia('(color-gamut: p3)').matches };
     },
 
     // Full page renders the document in one pass, which skips images that load

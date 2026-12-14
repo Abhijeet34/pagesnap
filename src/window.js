@@ -1,8 +1,16 @@
+import { withScale } from './png.js';
 import { putShot } from './store.js';
 
 // Runs in its own small popup window so that picking the browser window shows
 // the page the user was on, not this extension page.
 const status = document.querySelector('[role=status]');
+
+// The tab the capture was started from; opening PageSnap granted access to it.
+const tabId = Number(location.hash.slice(1));
+const inTab = async (func) => {
+  // Best effort: a page extensions cannot run in is captured with its bars.
+  if (tabId) await chrome.scripting.executeScript({ target: { tabId }, func }).catch(() => {});
+};
 
 function choose() {
   return new Promise((resolve) => chrome.desktopCapture.chooseDesktopMedia(['window', 'screen'], resolve));
@@ -63,18 +71,23 @@ try {
         new Promise((r) => setTimeout(r, 1000)),
       ]);
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: streamId, maxWidth: 16384, maxHeight: 16384 } },
-    });
+    if (tabId) await chrome.scripting.executeScript({ target: { tabId }, files: ['src/page.js'] }).catch(() => {}); // best effort, as inTab
+    let stream;
     let canvas;
     try {
+      await inTab(() => globalThis.__pagesnap?.bare({ windows: true }));
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: streamId, maxWidth: 16384, maxHeight: 16384 } },
+      });
       canvas = await frameOf(stream);
     } finally {
-      for (const track of stream.getTracks()) track.stop();
+      for (const track of stream?.getTracks() ?? []) track.stop();
+      await inTab(() => globalThis.__pagesnap?.restore());
     }
     const blob = await canvas.convertToBlob({ type: 'image/png' });
-    const id = await putShot(blob, { mode: 'window', width: canvas.width, height: canvas.height, title: '', url: '' });
+    const scale = devicePixelRatio;
+    const id = await putShot(withScale(blob, scale), { mode: 'window', scale, width: canvas.width, height: canvas.height, title: '', url: '' });
     const target = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
     // With no normal window left, a new one holds the viewer.
     if (target) await chrome.tabs.create({ url: `src/viewer.html#${id}`, windowId: target.id });

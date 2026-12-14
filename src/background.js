@@ -1,4 +1,5 @@
 import { explain } from './errors.js';
+import { hasProfile, pngSize, withScale } from './png.js';
 import { armArea, PRUNE_ALARM, pruneShots, putShot, takeArea } from './store.js';
 
 // captureVisibleTab is limited to 2 calls per second per extension.
@@ -71,7 +72,7 @@ async function run(mode, tabId) {
   if (!MODES.includes(mode)) throw new Error(`Unknown capture mode: ${mode}`);
   clearError();
   if (mode === 'window') {
-    await chrome.windows.create({ url: 'src/window.html', type: 'popup', width: 440, height: 300 });
+    await chrome.windows.create({ url: `src/window.html#${tabId ?? ''}`, type: 'popup', width: 440, height: 300 });
     return;
   }
   const tab = await chrome.tabs.get(tabId);
@@ -146,15 +147,34 @@ async function grab(tab) {
   return createImageBitmap(await grabBlob(tab));
 }
 
-// Reads the size from the PNG header instead of decoding the whole image.
-async function pngSize(blob) {
-  const view = new DataView(await blob.slice(16, 24).arrayBuffer());
-  return [view.getUint32(0), view.getUint32(4)];
+// The same pixels cut to size and in sRGB, the one colour space every app
+// reads alike, whatever display they came from.
+async function redraw(blob, w, h) {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    return await encode(canvas);
+  } finally {
+    bitmap.close();
+  }
+}
+
+// Image pixels per point on the tab's display: browser zoom is the page's own.
+async function displayScale(tab, mode, width) {
+  try {
+    return await inPage(tab.id, () => devicePixelRatio) / await chrome.tabs.getZoom(tab.id);
+  } catch {
+    // A page extensions cannot run in: only Visible area works there, and it
+    // is as wide as the tab.
+    return mode === 'visible' && tab.width ? width / tab.width : 1;
+  }
 }
 
 async function save(tab, mode, blob, width, height, note = '') {
   await progress(tab, 'Saving');
-  const id = await putShot(blob, { mode, width, height, note, title: tab.title || '', url: tab.url || '' });
+  const scale = await displayScale(tab, mode, width);
+  const id = await putShot(withScale(blob, scale), { mode, scale, width, height, note, title: tab.title || '', url: tab.url || '' });
   await chrome.tabs.create({ url: `src/viewer.html#${id}`, index: tab.index + 1, openerTabId: tab.id, windowId: tab.windowId });
 }
 
@@ -188,17 +208,13 @@ async function captureVisible(tab) {
   const [width, height] = await pngSize(blob);
   // A pinched page has no window scrollbar in view to cut off.
   const barless = !view || view.pinch > 1.01 || (view.width >= view.viewportWidth && view.height >= view.viewportHeight);
-  if (barless) return save(tab, 'visible', blob, width, height);
+  if (barless) return save(tab, 'visible', await hasProfile(blob) ? await redraw(blob, width, height) : blob, width, height);
   const ratio = width / view.viewportWidth;
   // simplified: assumes the window's bar is on the right, as stitching does too;
   // a browser running in a right-to-left language puts it on the left.
   const w = Math.min(width, Math.round(view.width * ratio));
   const h = Math.min(height, Math.round(view.height * ratio));
-  const bitmap = await createImageBitmap(blob, 0, 0, w, h);
-  const canvas = new OffscreenCanvas(w, h);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0);
-  bitmap.close();
-  await save(tab, 'visible', await encode(canvas), w, h);
+  await save(tab, 'visible', await redraw(blob, w, h), w, h);
 }
 
 async function captureArea(tab, rect, viewportWidth) {
@@ -260,7 +276,7 @@ async function captureFull(tab) {
       await progress(tab, 'Capturing', 0.5);
       shot = await renderFull(
         send,
-        probe.dpr,
+        probe,
         await chrome.tabs.getZoom(tab.id),
         (done) => progress(tab, 'Capturing', 0.5 + done * 0.45),
       );
@@ -321,7 +337,7 @@ async function waitForDebugBar(send, before, end) {
   }
 }
 
-async function renderFull(send, dpr, zoom, onProgress) {
+async function renderFull(send, { dpr, wide }, zoom, onProgress) {
   if (!(dpr > 0 && dpr <= 16)) throw new Error(`Unexpected device pixel ratio ${dpr}`);
   const { cssContentSize: css } = await send('Page.getLayoutMetrics');
   const width = Math.max(1, Math.ceil(css.width));
@@ -338,9 +354,11 @@ async function renderFull(send, dpr, zoom, onProgress) {
   });
 
   if (width <= tile && height <= tile) {
-    const blob = await shoot(0, 0, width, height);
+    // A wide-gamut display tags the render with its profile, so it is encoded
+    // again in sRGB below and its own size does not matter.
+    const blob = await shoot(0, 0, width, height, { optimizeForSpeed: wide });
     const [w, h] = await pngSize(blob);
-    return { blob, width: w, height: h };
+    return { blob: wide || await hasProfile(blob) ? await redraw(blob, w, h) : blob, width: w, height: h };
   }
   const canvas = new OffscreenCanvas(Math.round(width * ratio), Math.round(height * ratio));
   const ctx = canvas.getContext('2d');
