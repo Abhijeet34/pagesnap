@@ -10,8 +10,8 @@ Full page uses the browser's debugging permission and shows its "started debuggi
 ![PageSnap's share dialog over a captured test page, with a one-time abhijeet34.github.io link and the box for the 4-digit code the recipient reads out](docs/images/share-request.png)
 
 - **The whole page in one image**, fixed header shown once.
-- **Redact and mark up** before it leaves: redactions erase the pixels.
-- **Full resolution**, PNG or JPG, up to the browser's 32,767-pixel height limit.
+- **Redact and mark up** before sharing: redactions erase pixels.
+- **Full resolution**, PNG, JPG or PDF, up to the browser's 32,767-pixel height limit.
 - **Nothing is uploaded**: an encrypted browser-to-browser link; peer-finding servers see both IP addresses, the time and roughly the size.
 - **A code to catch an impostor**: nothing is sent until you type your recipient's 4 digits.
 - **No dependencies, no build step**: plain JavaScript.
@@ -44,7 +44,7 @@ Click the toolbar icon, or press a shortcut:
 Change the shortcuts at `brave://extensions/shortcuts`; a fifth, a full-page capture by scrolling, has none until you set one.
 
 The popup and the toolbar badge show progress while a capture runs.
-Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Mark up (redact, highlight, arrow, box, draw, text), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`) or JPG.
+Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Edit (crop, redact, highlight, arrow, box, draw, text), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`), JPG or PDF.
 Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20; in a private window they go when it closes.
 
 Files are named by time, site and kind, such as `pagesnap_2026-12-14_05-22-15_github.com_full-page.png`, so a folder of them sorts by date.

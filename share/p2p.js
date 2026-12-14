@@ -137,11 +137,16 @@ function gathered(pc) {
 
 // One room on several trackers; messages are deduplicated by the caller.
 class Signal {
-  constructor(room, onMessage) {
+  // `onReach` hears false once no tracker could be reached, and true if one is
+  // after that.
+  constructor(room, onMessage, onReach = () => {}) {
     this.room = room;
     this.peerId = randomId();
     this.sockets = [];
     this.closed = false;
+    this.failed = new Set();
+    this.reached = null;
+    this.onReach = onReach;
     for (const url of TRACKERS) this.connect(url, onMessage, 0);
   }
 
@@ -154,12 +159,19 @@ class Signal {
     };
     ws.onopen = () => {
       drops = 0;
+      if (this.reached === false) this.onReach(true);
+      this.reached = true;
       this.pending?.forEach((m) => ws.send(JSON.stringify(m)));
     };
     // Reconnects while the share is live, waiting longer after each failure.
     ws.onclose = () => {
       this.sockets = this.sockets.filter((s) => s !== ws);
       if (this.closed) return;
+      this.failed.add(url);
+      if (this.reached === null && this.failed.size === TRACKERS.length) {
+        this.reached = false;
+        this.onReach(false);
+      }
       const delay = RECONNECT_MS[Math.min(drops, RECONNECT_MS.length - 1)];
       setTimeout(() => !this.closed && this.connect(url, onMessage, drops + 1), delay);
     };
@@ -259,6 +271,8 @@ export async function share({ blob, secret, onState }) {
     } catch {
       drop(pc); // a well-sealed but unusable offer from someone holding the link
     }
+  }, (reached) => {
+    if (!finished && !active) onState({ state: 'waiting', note: reached ? '' : 'Cannot reach the servers that introduce the two browsers. Still trying; check this network.' });
   });
 
   const announce = () => signal.send({ numwant: 0, left: 0, event: 'started', offers: [] });
@@ -301,7 +315,10 @@ export async function share({ blob, secret, onState }) {
         stop();
       }
     };
-    channel.onclose = () => {
+    let gone = false;
+    const left = () => {
+      if (gone) return;
+      gone = true;
       peers.delete(pc);
       clearTimeout(entry.timer);
       if (queue.includes(entry)) queue.splice(queue.indexOf(entry), 1);
@@ -317,6 +334,13 @@ export async function share({ blob, secret, onState }) {
       }
       onState({ state: 'waiting', note: 'They left before you entered the code.' });
       next();
+    };
+    channel.onclose = left;
+    // A network that drops never closes the channel; it only fails.
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState !== 'failed') return;
+      left();
+      pc.close();
     };
   }
 
@@ -499,7 +523,7 @@ export async function receive({ secret, onState }) {
   // moment after the link was sent, and offers lost on a busy tracker.
   const retry = setInterval(() => { if (!pc) offer().catch(() => {}); }, 5000); // best effort: the next tick tries again
   const expiry = setTimeout(() => {
-    if (!pc) finish('No one is sharing on this link. It may have expired, or the sender closed it.');
+    if (!pc) finish(signal.reached ? 'No one is sharing on this link. It may have expired, or the sender closed it.' : 'This network blocks the servers that introduce the two browsers. Try another network, then open the link again.');
   }, NOBODY_MS);
   try {
     await offer();

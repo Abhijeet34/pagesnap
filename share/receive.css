@@ -8,39 +8,39 @@ body {
   color: var(--hw-text);
 }
 
-main { max-width: 720px; margin: 0 auto; padding: 32px 16px; }
-.brand { display: flex; gap: 8px; align-items: center; margin-bottom: 24px; font-weight: 600; }
+main { max-width: 720px; margin: 0 auto; padding: var(--hw-space-32) var(--hw-space-16); }
+.brand { display: flex; gap: var(--hw-space-8); align-items: center; margin-bottom: var(--hw-space-24); font-weight: 600; }
 
 .card {
-  padding: 24px;
+  padding: var(--hw-space-24);
   border: 1px solid var(--hw-line);
   border-radius: var(--hw-radius-lg);
   background: var(--hw-bg);
 }
 
-h1 { margin: 0 0 4px; font-size: 18px; text-wrap: balance; }
+h1 { margin: 0 0 var(--hw-space-4); font-size: var(--hw-text-lg); text-wrap: balance; }
 .status { margin: 0; color: var(--hw-text-muted); }
-.code-block { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--hw-line); }
+.code-block { margin-top: var(--hw-space-16); padding-top: var(--hw-space-16); border-top: 1px solid var(--hw-line); }
 .code-block p { margin: 0; }
 
 .code {
-  margin-top: 12px;
-  font: 600 32px/1 var(--hw-font-mono);
+  margin-top: var(--hw-space-12);
+  font: 600 var(--hw-text-2xl)/1 var(--hw-font-mono);
   letter-spacing: 0.3em;
   font-variant-numeric: tabular-nums;
 }
 
-.bar { height: 3px; margin-top: 20px; overflow: hidden; border-radius: 2px; background: var(--hw-line); }
+.bar { height: 3px; margin-top: var(--hw-space-16); overflow: hidden; border-radius: 2px; background: var(--hw-line); }
 .fill { height: 100%; background: var(--hw-ink); transform: scaleX(0); transform-origin: left; transition: transform 240ms var(--hw-ease-out); }
-.result { margin-top: 20px; }
-.result img { display: block; max-width: 100%; height: auto; border-radius: 4px; border: 1px solid var(--hw-line); }
-.actions { margin-top: 16px; }
+.result { margin-top: var(--hw-space-16); }
+.result img { display: block; max-width: 100%; height: auto; border-radius: var(--hw-radius-sm); border: 1px solid var(--hw-line); }
+.actions { margin-bottom: var(--hw-space-16); }
 
 .download {
   display: inline-flex;
   align-items: center;
-  height: 34px;
-  padding: 0 16px;
+  height: var(--hw-control-h);
+  padding: 0 var(--hw-space-16);
   border-radius: var(--hw-radius-md);
   background: var(--hw-ink);
   color: var(--hw-on-ink);

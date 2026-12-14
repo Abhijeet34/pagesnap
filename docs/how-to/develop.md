@@ -12,6 +12,7 @@ The headed run's Window or screen capture needs Screen Recording allowed for Bra
 ```sh
 npm test                      # headless Brave, at 2x and 1.5x pixel ratios
 npm run test:headed           # a visible window; also covers Window or screen
+npm run test:wide             # as a wide-gamut display, where colours need converting
 PAGESNAP_LIVE=1 node test/e2e.mjs   # Share through the real public trackers
 npm run test:published        # Share to the published receiver with shipped settings
 node test/e2e.mjs /path/to/chrome

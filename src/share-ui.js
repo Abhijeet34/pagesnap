@@ -22,6 +22,7 @@ export function setupShare(current) {
   const sent = sheet.querySelector('.sent');
   const stopButton = sheet.querySelector('.stop');
 
+  const title = document.title;
   let session = null;
   let countdown = null;
   let pending = null;
@@ -52,16 +53,20 @@ export function setupShare(current) {
     session?.stop();
     session = null;
     pending = null;
+    document.title = title;
     request.hidden = true;
     if (note) setStatus(note);
   }
 
   function onState(s) {
+    document.title = title;
     if (s.state === 'waiting') {
       request.hidden = true;
       bar.hidden = true;
       setStatus(s.note || 'Waiting for someone to open the link', { live: true });
     } else if (s.state === 'request') {
+      // The sender is usually in another tab, passing the link on.
+      document.title = 'Enter the code: PageSnap';
       pending = s;
       code.value = '';
       codeHint.textContent = '';

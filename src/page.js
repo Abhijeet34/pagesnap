@@ -232,11 +232,14 @@ globalThis.__pagesnap = (() => {
 
     // Full page renders the document in one pass, which skips images that load
     // only when scrolled into view; a quick pass down the page loads them.
-    async peek(y) {
+    // `pause` gives the page's own scroll handlers, which often run only every
+    // so often, time to notice; without any, two frames let observers fire.
+    async peek(y, pause) {
       arm();
       const root = rootScroller();
       root.scrollTop = y;
-      await Promise.all([nextFrame(), wait(80)]);
+      await nextFrame();
+      if (pause || root.scrollTop + root.clientHeight >= root.scrollHeight - 1) await wait(80);
       return { top: root.scrollTop, scrollHeight: root.scrollHeight, clientHeight: root.clientHeight, visible: document.visibilityState === 'visible' };
     },
 

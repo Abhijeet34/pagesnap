@@ -7,17 +7,25 @@ export async function pngSize(blob) {
   return [view.getUint32(0), view.getUint32(4)];
 }
 
-// Chrome tags some captures with the display's own colour profile. Apps that
-// ignore the tag then show them duller than the page was.
-export async function hasProfile(blob) {
+// The display's own colour profile, which Chrome tags some captures with, as the
+// part of the PNG that holds it. Apps that ignore it show the picture duller
+// than the page was.
+export async function profileOf(blob) {
   for (let at = SIGNATURE; at + 8 <= blob.size;) {
     const view = new DataView(await blob.slice(at, at + 8).arrayBuffer());
     const type = String.fromCharCode(...new Uint8Array(view.buffer, 4, 4));
-    if (type === 'iCCP') return true;
-    if (type === 'IDAT') return false;
-    at += view.getUint32(0) + 12;
+    const end = at + view.getUint32(0) + 12;
+    if (type === 'iCCP') return blob.slice(at, end);
+    if (type === 'IDAT') return null;
+    at = end;
   }
-  return false;
+  return null;
+}
+
+// The same PNG, tagged with a profile it lacks.
+export function withProfile(blob, profile) {
+  const head = SIGNATURE + IHDR;
+  return new Blob([blob.slice(0, head), profile, blob.slice(head)], { type: 'image/png' });
 }
 
 function crc32(bytes) {

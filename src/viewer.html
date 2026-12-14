@@ -17,9 +17,9 @@
         <button data-zoom="fit" aria-pressed="true" title="Fit to window">Fit</button>
         <button data-zoom="actual" aria-pressed="false" title="One image pixel per screen pixel">100%</button>
       </div>
-      <button class="markup" aria-pressed="false" title="Redact, point, draw or write">
+      <button class="markup" aria-pressed="false" title="Crop, redact, point, draw or write">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
-        <span>Mark up</span>
+        <span>Edit</span>
       </button>
       <button class="copy" title="Copy (⌘C)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
@@ -41,11 +41,13 @@
       <div class="menu" id="formats" popover>
         <button data-format="png"><span>PNG<small>Every pixel exact</small></span><span class="keys" title="⌘S">⌘S</span></button>
         <button data-format="jpeg"><span>JPG<small>Smaller file, same size in pixels</small></span></button>
+        <button data-format="pdf"><span>PDF<small>One page the size of the picture</small></span></button>
       </div>
     </div>
-    <div class="tools" role="toolbar" aria-label="Mark up" hidden>
+    <div class="tools" role="group" aria-label="Edit" hidden>
       <div class="kinds" role="group" aria-label="Tool">
         <button data-tool="select" aria-pressed="false" title="Select"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg><span>Select</span></button>
+        <button data-tool="crop" aria-pressed="false" title="Crop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg><span>Crop</span></button>
         <button data-tool="redact" aria-pressed="true" title="Redact"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg><span>Redact</span></button>
         <button data-tool="highlight" aria-pressed="false" title="Highlight"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg><span>Highlight</span></button>
         <button data-tool="arrow" aria-pressed="false" title="Arrow"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H19V11"/><path d="M19 5L5 19"/></svg><span>Arrow</span></button>
@@ -60,19 +62,20 @@
         <button data-color="amber-9" aria-pressed="false" aria-label="Amber" title="Amber"></button>
         <button data-color="gray-dark" aria-pressed="false" aria-label="Black" title="Black"></button>
       </div>
-      <label class="opacity">Opacity <input type="range" min="10" max="100" step="5" value="100"><output>100%</output></label>
       <p class="note" role="status"></p>
+      <label class="opacity"><span>Opacity</span> <input type="range" min="10" max="100" step="5" value="100"><output>100%</output></label>
       <div class="history">
         <button class="undo" aria-label="Undo" title="Undo (⌘Z)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
         <button class="redo" aria-label="Redo" title="Redo (⌘⇧Z)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
         <button class="remove" aria-label="Delete the selected mark" title="Delete the selected mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg></button>
-        <button class="done">Done</button>
+        <button class="done" title="Finish. Copy, Share and Download already include your edits">Done</button>
       </div>
     </div>
   </header>
   <main class="stage">
-    <div class="shot"><img alt=""><div class="marks" role="application" tabindex="-1" aria-label="Marks on the screenshot. Enter places one, arrows move it, Shift and arrows size it, Delete removes it."><div class="sheet-of-marks"></div><div class="selected" hidden></div></div><p class="print-note">Press Done in Mark up, then print.</p></div>
+    <div class="shot"><img alt=""><div class="marks" role="application" tabindex="-1" aria-label="Marks on the screenshot. Enter places one, arrows move it, Shift and arrows size it, Delete removes it."><div class="sheet-of-marks"></div><div class="selected" hidden><i></i><i></i><i></i><i></i></div></div><p class="print-note">Press Done in Edit, then print.</p></div>
   </main>
+  <p class="said" role="status"></p>
   <dialog class="sheet" aria-labelledby="share-title">
     <div class="sheet-head">
       <h2 id="share-title">Share link</h2>
@@ -81,7 +84,7 @@
     <p class="hint">Send it to one person. Keep this tab open until it’s sent.</p>
     <div class="link-row">
       <input class="link" readonly aria-label="Share link" spellcheck="false">
-      <button class="copy-link"><span>Copy link</span></button>
+      <button class="copy-link" autofocus><span>Copy link</span></button>
     </div>
     <p class="share-status" role="status" aria-live="polite"><span class="dot"></span><span class="text"></span><span class="timer"></span></p>
     <form class="request" hidden>

@@ -2,18 +2,22 @@
 // a full-page PNG easily exceeds chrome.storage.session's 10 MB quota.
 const DB = 'pagesnap';
 const STORE = 'shots';
+// What was drawn on each shot, apart from it so saving a mark never rewrites
+// the image.
+const MARKS = 'marks';
 const KEEP_MS = 24 * 60 * 60 * 1000;
 const KEEP_COUNT = 20;
 export const PRUNE_ALARM = 'prune';
 
 function open() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 2);
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
       const store = db.objectStoreNames.contains(STORE) ? req.transaction.objectStore(STORE) : db.createObjectStore(STORE);
       // Lets pruning find old shots by key without loading their images.
       if (!store.indexNames.contains('created')) store.createIndex('created', 'created');
+      if (!db.objectStoreNames.contains(MARKS)) db.createObjectStore(MARKS);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -22,11 +26,10 @@ function open() {
 
 function tx(db, mode, fn) {
   return new Promise((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
-    const request = fn(t.objectStore(STORE));
+    const t = db.transaction([STORE, MARKS], mode);
+    const request = fn(t.objectStore(STORE), t.objectStore(MARKS));
     t.oncomplete = () => resolve(request.result);
-    t.onerror = () => reject(t.error);
-    // A quota failure aborts the commit without an error event.
+    // Every failure ends here, with its cause; an error event comes before it.
     t.onabort = () => reject(t.error || new Error('Could not store the screenshot (storage full?).'));
   });
 }
@@ -35,6 +38,8 @@ export async function putShot(blob, meta) {
   const db = await open();
   const id = crypto.randomUUID();
   try {
+    // First, so what has expired makes room.
+    await prune(db);
     await tx(db, 'readwrite', (store) => store.put({ blob, ...meta, created: Date.now() }, id));
     await prune(db);
   } finally {
@@ -51,7 +56,13 @@ async function prune(db) {
   const excess = Math.max(0, oldestFirst.length - KEEP_COUNT);
   const expired = await tx(db, 'readonly', (store) => store.index('created').getAllKeys(IDBKeyRange.upperBound(cutoff, true)));
   const stale = new Set([...oldestFirst.slice(0, excess), ...expired]);
-  if (stale.size) await tx(db, 'readwrite', (store) => { for (const key of stale) store.delete(key); return store.count(); });
+  if (stale.size) await tx(db, 'readwrite', (store, marks) => {
+    for (const key of stale) {
+      store.delete(key);
+      marks.delete(key);
+    }
+    return store.count();
+  });
   // Wakes the service worker when the oldest shot left is due.
   const oldest = await tx(db, 'readonly', (store) => store.index('created').openKeyCursor());
   if (oldest) await chrome.alarms.create(PRUNE_ALARM, { when: oldest.key + KEEP_MS + 1000 });
@@ -69,9 +80,29 @@ export async function pruneShots() {
 export async function getShot(id) {
   const db = await open();
   try {
-    const shot = await tx(db, 'readonly', (store) => store.get(id));
+    // Both at once: were the shot deleted in between, it would look unmarked.
+    let drawn;
+    const shot = await tx(db, 'readonly', (store, marks) => {
+      drawn = marks.get(id);
+      return store.get(id);
+    });
     await prune(db);
-    return shot && shot.created >= Date.now() - KEEP_MS ? shot : undefined;
+    if (!shot || shot.created < Date.now() - KEEP_MS) return undefined;
+    return { ...shot, marks: drawn.result ?? [] };
+  } finally {
+    db.close();
+  }
+}
+
+export async function putMarks(id, list) {
+  const db = await open();
+  try {
+    // Not for a shot that has gone: nothing would ever delete them.
+    await tx(db, 'readwrite', (store, marks) => {
+      const found = store.count(id);
+      found.onsuccess = () => { if (found.result) marks.put(list, id); };
+      return found;
+    });
   } finally {
     db.close();
   }
