@@ -23,17 +23,30 @@ In a private window PageSnap runs separately, and its shots live in that window'
 
 ## Marking up
 
-Mark up draws on the capture: redactions, highlights, arrows, boxes, freehand lines and text, each with its own opacity.
-Select moves or deletes a mark, and `⌘Z` or `Ctrl+Z` undoes.
+Edit draws on the capture: redactions, highlights, arrows, boxes, freehand lines and text, each with its own opacity.
+Select moves, sizes or deletes a mark: drag it to move it, or a corner, or an arrow's end, to size it.
+These can be pulled only with Select or Crop on, so drawing beside a mark never resizes it.
+`⌘Z` or `Ctrl+Z` undoes.
 Without a pointer, Enter places a mark, the arrow keys move it, and with Shift they size it; freehand drawing needs a pointer.
 
 A redaction replaces every pixel it covers with a shade of the page around it, taken only from pixels that stay visible.
-Its opacity changes how strongly the tile stands out, never what is under it, which is gone at every setting.
+Its shade can be made stronger or fainter, which never changes what is under it: that is gone at every setting.
 There is no blur or pixelate option, because [text hidden that way can be recovered](https://petsymposium.org/popets/2016/popets-2016-0047.php).
 To tint something that should stay readable, use Highlight.
 
+Crop keeps one part of the capture, and the rest is in no copy, download or share.
+It can be changed or removed for as long as the capture is kept.
+
 Marks are in the pixels of every copy, download and share, and, once Done is pressed, of the picture on show.
-They last as long as the viewer tab: the capture kept in the browser stays whole until it expires, and a reload shows it without them.
+They are stored beside the capture, so a reload shows the edited picture and the marks can still be changed.
+The capture itself stays whole in this browser until both expire, within a day.
+
+## PDF
+
+A PDF is one page the size the picture has on screen, at 96 CSS pixels to the inch, so nothing is cut by a page break.
+It holds the same pixels as the PNG, and no author, program or date.
+It is a picture: its text cannot be searched or selected.
+A PDF page cannot be longer than 200 inches, so a longer capture is scaled down on the page, with every pixel kept.
 
 ## A picture, not a recording
 
@@ -51,6 +64,6 @@ For a web page, Visible area or Full page is always the sharper choice.
 - Pages taller than 32767 px, or above 268M pixels, are scaled down to fit Chromium's canvas limit. A page that keeps growing while it is captured (infinite feeds) is cut off at that limit, and the viewer says so.
 - Content that lives entirely inside an `<iframe>` is captured only as far as the visible part of the frame.
 - Browser pages (`brave://`, `chrome://`) allow Visible area and Window or screen only, scrollbars included.
-- A page magnified by pinching cannot be captured by scrolling, because only the magnified part is on screen; PageSnap asks for the pinch to be undone.
+- A page magnified by pinching cannot be captured by scrolling or with Select area, because only the magnified part is on screen; PageSnap asks for the pinch to be undone.
 - Images near the end of a page longer than 60 screens may not have loaded in Full page; the viewer says so.
 - Window or screen on macOS needs the browser allowed under System Settings > Privacy & Security > Screen Recording.

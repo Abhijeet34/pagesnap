@@ -28,6 +28,6 @@ The headed, live-tracker and published-receiver runs are listed in `docs/how-to/
 - Workflow actions stay pinned to full commits, as `pages.yml` does, so a moved tag cannot change what is published.
 - `LICENSE` is MIT with the holder line `Copyright (c) 2026 Abhijeet`; never edit it.
 - Colours, sizes and type come from `share/house.css`, the house design system's own names and values; icons are Lucide's, used as drawn. Never add a hand-picked value or a hand-drawn icon.
-- Every way an image leaves the viewer goes through `current()` from `src/markup.js`, and the picture on show is that same file once marking up ends, so no copy can miss a redaction.
+- Every way an image leaves the viewer goes through `current()` from `src/markup.js`, and the picture on show is that same file once editing ends, so no copy can miss a redaction.
 - A redaction writes every pixel it covers solid, whatever its opacity (`tile` in `src/marks.js`); never blur, and never let what is under it through.
 - The Lucide icons keep their ISC licence in `icons/LUCIDE-LICENSE`.
