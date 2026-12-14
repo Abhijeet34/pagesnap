@@ -3,13 +3,14 @@
 A Chromium screenshot extension that captures whole pages and shares them peer to peer, never uploaded.
 
 Most screenshot tools stop at what is on screen, and sharing one means uploading it.
-PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, and Share sends the image to one person's browser.
-Full page uses the browser's debugging permission and briefly shows its "started debugging" bar.
-[Install](#install) it from source; [Limits](#limits) says what it cannot capture or hide.
+PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, and Share sends it to one person's browser.
+Full page uses the browser's debugging permission and shows its "started debugging" bar.
+[Limits](#limits) says what it cannot capture or hide.
 
 ![PageSnap's share dialog over a captured test page, with a one-time abhijeet34.github.io link and the box for the 4-digit code the recipient reads out](docs/images/share-request.png)
 
-- **The whole page in one image**, below the fold included, fixed header shown once.
+- **The whole page in one image**, fixed header shown once.
+- **Redact and mark up** before it leaves: redactions erase the pixels.
 - **Full resolution**, PNG or JPG, up to the browser's 32,767-pixel height limit.
 - **Nothing is uploaded**: an encrypted browser-to-browser link; peer-finding servers see both IP addresses, the time and roughly the size.
 - **A code to catch an impostor**: nothing is sent until you type your recipient's 4 digits.
@@ -43,8 +44,10 @@ Click the toolbar icon, or press a shortcut:
 Change the shortcuts at `brave://extensions/shortcuts`; a fifth, a full-page capture by scrolling, has none until you set one.
 
 The popup and the toolbar badge show progress while a capture runs.
-Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`) or JPG.
+Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Mark up (redact, highlight, arrow, box, draw, text), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`) or JPG.
 Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20; in a private window they go when it closes.
+
+Files are named by time, site and kind, such as `pagesnap_2026-12-14_05-22-15_github.com_full-page.png`, so a folder of them sorts by date.
 
 Share makes a one-time link to send to one person, such as `https://abhijeet34.github.io/pagesnap/#<43 characters>`.
 When they open it, ask for the code on their screen and type it in; a wrong code sends nothing.
@@ -93,4 +96,5 @@ ok   full: every band at its offset  (#1e88e5 #43a047 #fdd835 #8e24aa #00acc1 #f
 ## Licence
 
 MIT; see [LICENSE](LICENSE).
-Interface icons, except the four capture modes' own, are from [Lucide](https://lucide.dev) 0.460.0, ISC licence (`icons/LUCIDE-LICENSE`).
+Every icon is from [Lucide](https://lucide.dev) 0.460.0, ISC licence (`icons/LUCIDE-LICENSE`).
+The typeface is Archivo, SIL Open Font License 1.1 (`share/fonts/OFL.txt`).

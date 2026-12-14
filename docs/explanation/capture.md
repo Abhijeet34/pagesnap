@@ -14,10 +14,33 @@ The service worker `src/background.js` runs every capture, `src/page.js` is inje
 
 A stitched full-page capture that never shows the browser's debugging bar is available as a shortcut you can assign at `brave://extensions/shortcuts`.
 
-Scrollbars never appear, in any mode but Window or screen.
+Scrollbars never appear, except in Window or screen captures of anything but the tab PageSnap was opened on.
 The window's own is cropped off, and those inside the page turn transparent for the capture but keep their room, so no text moves.
+Every image is sRGB, whatever display it came from, so its colours look the same in apps that ignore colour profiles; colours only a wide-gamut display can show are brought into range.
+It also records its scale, 144 dpi from a 2x display, so other apps open it at the size it had on screen.
 Browser zoom keeps its full resolution: a page at 125% gives 1.25 times the pixels.
 In a private window PageSnap runs separately, and its shots live in that window's memory instead of on disk.
+
+## Marking up
+
+Mark up draws on the capture: redactions, highlights, arrows, boxes, freehand lines and text, each with its own opacity.
+Select moves or deletes a mark, and `⌘Z` or `Ctrl+Z` undoes.
+Without a pointer, Enter places a mark, the arrow keys move it, and with Shift they size it; freehand drawing needs a pointer.
+
+A redaction replaces every pixel it covers with a shade of the page around it, taken only from pixels that stay visible.
+Its opacity changes how strongly the tile stands out, never what is under it, which is gone at every setting.
+There is no blur or pixelate option, because [text hidden that way can be recovered](https://petsymposium.org/popets/2016/popets-2016-0047.php).
+To tint something that should stay readable, use Highlight.
+
+Marks are in the pixels of every copy, download and share, and, once Done is pressed, of the picture on show.
+They last as long as the viewer tab: the capture kept in the browser stays whole until it expires, and a reload shows it without them.
+
+## A picture, not a recording
+
+Window or screen also saves a still PNG.
+Chrome offers extensions a screen only as a video stream, so PageSnap opens one, keeps a single frame and closes it.
+That has two costs: colour edges are slightly softer than in the other modes, because video stores colour at lower detail, and on a whole screen the browser's own "sharing your screen" bar is in the picture.
+For a web page, Visible area or Full page is always the sharper choice.
 
 ## Known limits
 
