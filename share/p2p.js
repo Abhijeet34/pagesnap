@@ -315,7 +315,7 @@ export async function share({ blob, secret, onState }) {
         onState({ state: 'failed', note: 'The transfer stopped part-way, and the link is used up. Share again for a new link.' });
         return;
       }
-      onState({ state: 'waiting', note: 'The recipient left before approving.' });
+      onState({ state: 'waiting', note: 'They left before you entered the code.' });
       next();
     };
   }

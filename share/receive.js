@@ -1,3 +1,4 @@
+import { fileName } from './name.js';
 import { isSecret, receive } from './p2p.js';
 
 const title = document.querySelector('h1');
@@ -56,7 +57,7 @@ if (revisited && !secret) {
         result.querySelector('img').src = url;
         const link = result.querySelector('.download');
         link.href = url;
-        link.download = `Screenshot.${s.blob.type === 'image/jpeg' ? 'jpg' : 'png'}`;
+        link.download = fileName({ at: Date.now(), kind: 'shared', ext: s.blob.type === 'image/jpeg' ? 'jpg' : 'png' });
         result.hidden = false;
       } else if (s.state === 'declined') {
         fail('The sender declined', 'Nothing was sent. Ask them for a new link if this was a mistake.');

@@ -1,0 +1,210 @@
+import { withScale } from './png.js';
+
+// Drawing only. A mark is { kind, from, to, points, text, color, opacity, base }
+// in image pixels; the viewer's preview and the exported picture both come from
+// drawMark, so they cannot differ.
+
+// Lucide eye-off.
+const HIDDEN = 'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20';
+const LINE = 3;
+const HEAD = 14;
+const FONT = 20;
+
+const measure = new OffscreenCanvas(1, 1).getContext('2d');
+const font = (scale) => `600 ${FONT * scale}px Archivo, sans-serif`;
+
+// Whole pixels, outwards, so no sliver of what a cover hides shows at an edge.
+const outwards = (points, pad = 0) => {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const x = Math.floor(xs.reduce((a, b) => Math.min(a, b)) - pad);
+  const y = Math.floor(ys.reduce((a, b) => Math.min(a, b)) - pad);
+  return { x, y, w: Math.ceil(xs.reduce((a, b) => Math.max(a, b)) + pad) - x, h: Math.ceil(ys.reduce((a, b) => Math.max(a, b)) + pad) - y };
+};
+
+// Everything a mark paints falls inside this.
+export function boundsOf(mark, scale) {
+  if (mark.kind === 'redact' || mark.kind === 'highlight') return outwards([mark.from, mark.to]);
+  if (mark.kind === 'draw') return outwards(mark.points, LINE * 2 * scale);
+  if (mark.kind === 'text') {
+    measure.font = font(scale);
+    const [x, y] = mark.from;
+    return outwards([[x, y], [x + measure.measureText(mark.text).width, y + FONT * 1.3 * scale]], LINE * scale);
+  }
+  return outwards([mark.from, mark.to], (mark.kind === 'arrow' ? HEAD : LINE * 2) * scale);
+}
+
+// The visible pixels along the outside edge of a cover. Kept per mark, which
+// never changes, as dragging one cover asks again about all the others.
+const rings = new WeakMap();
+function ring(source, mark, { width, height }) {
+  if (rings.has(mark)) return rings.get(mark);
+  const { x, y, w, h } = boundsOf(mark, 1);
+  const strips = [];
+  for (const [x0, y0, x1, y1] of [[x, y - 1, x + w, y], [x, y + h, x + w, y + h + 1], [x - 1, y, x, y + h], [x + w, y, x + w + 1, y + h]]) {
+    const [sx, sy] = [Math.max(x0, 0), Math.max(y0, 0)];
+    const [sw, sh] = [Math.min(x1, width) - sx, Math.min(y1, height) - sy];
+    if (sw < 1 || sh < 1) continue;
+    const ctx = new OffscreenCanvas(sw, sh).getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, sw, sh);
+    strips.push({ sx, sy, sw, data: ctx.getImageData(0, 0, sw, sh).data });
+  }
+  rings.set(mark, strips);
+  return strips;
+}
+
+// The commonest colour around a cover: the page behind it. Pixels under any
+// other cover are left out, so a tile never takes its shade from something
+// hidden.
+export function surround(source, mark, marks, size) {
+  const others = marks.filter((m) => m.kind === 'redact' && m !== mark).map((m) => boundsOf(m, 1));
+  const counts = new Map();
+  for (const { sx, sy, sw, data } of ring(source, mark, size)) {
+    for (let i = 0; i < data.length; i += 4) {
+      const px = sx + (i / 4) % sw;
+      const py = sy + Math.floor(i / 4 / sw);
+      if (others.some((o) => px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h)) continue;
+      const key = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  let best = 0xffffff;
+  for (const [key, n] of counts) if (n > (counts.get(best) ?? 0)) best = key;
+  return [best >> 16, best >> 8 & 255, best & 255];
+}
+
+// What a redaction covers is replaced, whatever its opacity: every pixel is
+// written solid, and opacity only sets how far the tile stands out from the
+// page colour around it. Never a blur: blurred and pixelated text can be
+// recovered (Hill et al., PoPETs 2016).
+function tile(ctx, { base, opacity }, { x, y, w, h }, scale) {
+  const light = base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114 > 128;
+  const shade = (by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * opacity)).join(' ')})`;
+  ctx.fillStyle = shade(light ? 0.12 : 0.18);
+  ctx.fillRect(x, y, w, h);
+  const line = Math.max(1, Math.round(scale));
+  if (w > 4 * line && h > 4 * line) {
+    ctx.strokeStyle = shade(0.3);
+    ctx.lineWidth = line;
+    ctx.strokeRect(x + line / 2, y + line / 2, w - line, h - line);
+  }
+  const icon = Math.min(20 * scale, h * 0.6);
+  if (icon < 12 * scale || w < icon * 2) return;
+  ctx.translate(x + (w - icon) / 2, y + (h - icon) / 2);
+  ctx.scale(icon / 24, icon / 24);
+  ctx.strokeStyle = shade(0.65);
+  ctx.lineWidth = 2;
+  ctx.stroke(new Path2D(HIDDEN));
+}
+
+function arrow({ from: [x0, y0], to: [x1, y1] }, scale) {
+  const length = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const head = Math.min(HEAD * scale, length);
+  const [ux, uy] = [(x1 - x0) / length, (y1 - y0) / length];
+  const [bx, by] = [x1 - ux * head, y1 - uy * head];
+  const path = new Path2D();
+  const half = LINE * scale / 2;
+  const wing = head * 0.5;
+  path.moveTo(x0 - uy * half, y0 + ux * half);
+  path.lineTo(bx - uy * half, by + ux * half);
+  path.lineTo(bx - uy * wing, by + ux * wing);
+  path.lineTo(x1, y1);
+  path.lineTo(bx + uy * wing, by - ux * wing);
+  path.lineTo(bx + uy * half, by - ux * half);
+  path.lineTo(x0 + uy * half, y0 - ux * half);
+  path.closePath();
+  return path;
+}
+
+// How much of the picture a mark lets through; a redaction, none.
+export const alphaOf = (mark) => (mark.kind === 'redact' ? 1 : mark.opacity);
+
+// A highlighter darkens the paper, never the ink, so the text stays sharp.
+export const blendOf = (mark) => (mark.kind === 'highlight' ? 'multiply' : 'normal');
+
+function shape(ctx, mark, scale) {
+  if (mark.kind === 'highlight') {
+    const { x, y, w, h } = outwards([mark.from, mark.to]);
+    ctx.fillStyle = mark.color;
+    ctx.fillRect(x, y, w, h);
+    return;
+  }
+  // A pale edge under the colour keeps a mark legible on any page.
+  const halo = '#fff';
+  ctx.fillStyle = ctx.strokeStyle = halo;
+  if (mark.kind === 'text') {
+    ctx.font = font(scale);
+    ctx.textBaseline = 'top';
+    const [x, y] = [mark.from[0], mark.from[1] + FONT * 0.15 * scale];
+    ctx.lineWidth = LINE * 1.5 * scale;
+    ctx.strokeText(mark.text, x, y);
+    ctx.fillStyle = mark.color;
+    ctx.fillText(mark.text, x, y);
+    return;
+  }
+  if (mark.kind === 'arrow') {
+    const path = arrow(mark, scale);
+    ctx.lineWidth = 2 * scale;
+    ctx.stroke(path);
+    ctx.fillStyle = mark.color;
+    ctx.fill(path);
+    return;
+  }
+  const path = new Path2D();
+  if (mark.kind === 'box') {
+    const { x, y, w, h } = outwards([mark.from, mark.to]);
+    path.roundRect(x, y, w, h, Math.min(4 * scale, w / 2, h / 2));
+  } else {
+    const [first, ...rest] = mark.points;
+    path.moveTo(...first);
+    // Through the midpoints, which rounds the corners between samples.
+    rest.forEach(([x, y], i) => {
+      const next = rest[i + 1];
+      if (next) path.quadraticCurveTo(x, y, (x + next[0]) / 2, (y + next[1]) / 2);
+      else path.lineTo(x, y);
+    });
+  }
+  ctx.lineWidth = (LINE + 2) * scale;
+  ctx.stroke(path);
+  ctx.strokeStyle = mark.color;
+  ctx.lineWidth = LINE * scale;
+  ctx.stroke(path);
+}
+
+// Draws one mark on a context whose units are image pixels.
+export function drawMark(ctx, mark, scale) {
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = 'round';
+  if (mark.kind === 'redact') tile(ctx, mark, boundsOf(mark, scale), scale);
+  else shape(ctx, mark, scale);
+  ctx.restore();
+}
+
+// The capture with its marks in the pixels, as a new PNG.
+export async function flatten({ blob, scale: saved }, marks) {
+  const scale = saved ?? 1;
+  const bitmap = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  for (const mark of marks) {
+    if (alphaOf(mark) === 1 && blendOf(mark) === 'normal') {
+      drawMark(ctx, mark, scale);
+      continue;
+    }
+    // Drawn whole first: the overlaps inside a mark must not show through it.
+    const { x, y, w, h } = boundsOf(mark, scale);
+    const apart = new OffscreenCanvas(Math.max(1, w), Math.max(1, h));
+    const own = apart.getContext('2d');
+    own.translate(-x, -y);
+    drawMark(own, mark, scale);
+    ctx.save();
+    ctx.globalAlpha = alphaOf(mark);
+    // Canvas calls the plain mode source-over.
+    if (blendOf(mark) === 'multiply') ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(apart, x, y);
+    ctx.restore();
+  }
+  return withScale(await canvas.convertToBlob({ type: 'image/png' }), scale);
+}

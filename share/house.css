@@ -1,0 +1,93 @@
+/* The part of the Halderworks design system this product uses: its names and
+   its values, from exports/variables.css, so nothing here is chosen by hand.
+   Shared by the extension and the receiver page. */
+@font-face {
+  font-family: Archivo;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url(fonts/archivo.woff2) format('woff2');
+}
+
+:root {
+  color-scheme: light dark;
+  --hw-bg: light-dark(oklch(0.985 0.004 90), oklch(0.165 0.004 90));
+  --hw-bg-subtle: light-dark(oklch(0.968 0.004 90), oklch(0.135 0.004 90));
+  --hw-surface-raised: light-dark(#fff, oklch(0.23 0.004 90));
+  --hw-fill: light-dark(oklch(0.948 0.004 90), oklch(0.23 0.004 90));
+  --hw-fill-hover: light-dark(oklch(0.928 0.004 90), oklch(0.262 0.004 90));
+  --hw-line: light-dark(oklch(0.875 0.004 90), oklch(0.335 0.004 90));
+  --hw-line-strong: light-dark(oklch(0.625 0.008 90), oklch(0.52 0.008 90));
+  --hw-text: light-dark(oklch(0.211 0.004 90), oklch(0.987 0.004 90));
+  --hw-text-muted: light-dark(oklch(0.494 0.008 90), oklch(0.67 0.008 90));
+  --hw-text-disabled: light-dark(oklch(0.625 0.008 90), oklch(0.52 0.008 90));
+  --hw-ink: var(--hw-text);
+  --hw-on-ink: var(--hw-bg);
+  --hw-ink-hover: var(--hw-text-muted);
+  --hw-danger: light-dark(oklch(0.517 0.19 27), oklch(0.692 0.19 27));
+  /* Step 9 of each hue is the same in both themes, as ink on a picture must be. */
+  --hw-red-9: oklch(0.589 0.190 27);
+  --hw-accent-9: oklch(0.571 0.150 262);
+  --hw-green-9: oklch(0.550 0.140 150);
+  --hw-amber-9: oklch(0.573 0.124 70);
+  --hw-gray-dark: oklch(0.211 0.004 90);
+  /* The light theme's step 6, for a highlighter. */
+  --hw-red-9-tint: oklch(0.875 0.066 27);
+  --hw-accent-9-tint: oklch(0.875 0.061 262);
+  --hw-green-9-tint: oklch(0.875 0.072 150);
+  --hw-amber-9-tint: oklch(0.875 0.083 70);
+  --hw-gray-dark-tint: oklch(0.875 0.004 90);
+  --hw-focus: light-dark(oklch(0.628 0.135 262), oklch(0.524 0.135 262));
+  --hw-scrim: light-dark(oklch(0.2 0 0 / 0.42), oklch(0 0 0 / 0.6));
+  --hw-shadow-overlay: 0 1px 2px light-dark(rgb(9 12 12 / 0.06), rgb(0 0 0 / 0.5)), 0 8px 24px -4px light-dark(rgb(9 12 12 / 0.1), rgb(0 0 0 / 0.55));
+  --hw-shadow-dialog: 0 2px 4px light-dark(rgb(9 12 12 / 0.07), rgb(0 0 0 / 0.55)), 0 24px 56px -12px light-dark(rgb(9 12 12 / 0.18), rgb(0 0 0 / 0.65));
+
+  --hw-space-4: 0.2667rem;
+  --hw-space-8: 0.5333rem;
+  --hw-space-12: 0.8rem;
+  --hw-space-16: 1.0667rem;
+  --hw-space-24: 1.6rem;
+  --hw-space-32: 2.1333rem;
+  --hw-control-h: 2.1333rem;
+  --hw-control-h-lg: 2.6667rem;
+  --hw-radius-sm: 4px;
+  --hw-radius-md: 6px;
+  --hw-radius-lg: 10px;
+  --hw-icon: 16px;
+  --hw-icon-lg: 20px;
+
+  --hw-text-xs: max(0.8rem, 11px);
+  --hw-text-sm: 0.8667rem;
+  --hw-text-md: 1rem;
+  --hw-text-lg: 1.1333rem;
+  --hw-text-2xl: 1.8667rem;
+  --hw-leading-snug: 1.3;
+  --hw-leading: 1.5;
+  --hw-font-sans: Archivo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --hw-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --hw-duration-fast: 120ms;
+  --hw-duration-slow: 320ms;
+  --hw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --hw-z-dropdown: 300;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --hw-text-muted: var(--hw-text);
+    --hw-line: light-dark(oklch(0.625 0.008 90), oklch(0.520 0.008 90));
+    --hw-line-strong: light-dark(oklch(0.494 0.008 90), oklch(0.670 0.008 90));
+    --hw-danger: light-dark(oklch(0.412 0.167 27), oklch(0.804 0.111 27));
+    --hw-focus: light-dark(oklch(0.211 0.004 90), oklch(0.674 0.150 262));
+  }
+}
+
+@media (pointer: coarse) {
+  :root { --hw-control-h: max(44px, 2.1333rem); }
+}
+
+html { font-size: 93.75%; }
+* { box-sizing: border-box; }
+/* Component display rules must never override the hidden attribute. */
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--hw-focus); outline-offset: 2px; }

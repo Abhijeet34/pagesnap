@@ -1,10 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
-  <rect x="0" y="0" width="16" height="16" rx="4" fill="#1c1c1e" shape-rendering="geometricPrecision"/>
-  <g fill="#fff">
-    <rect x="3" y="3" width="4" height="2"/><rect x="3" y="3" width="2" height="4"/>
-    <rect x="9" y="3" width="4" height="2"/><rect x="11" y="3" width="2" height="4"/>
-    <rect x="3" y="11" width="4" height="2"/><rect x="3" y="9" width="2" height="4"/>
-    <rect x="9" y="11" width="4" height="2"/><rect x="11" y="9" width="2" height="4"/>
-    <rect x="7" y="7" width="2" height="2"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- Lucide gallery-vertical (ISC, icons/LUCIDE-LICENSE) on a paper tile, so it shows on light and dark toolbars;
+       placed so every line is whole pixels at 16 and 32. -->
+  <rect width="16" height="16" rx="3.5" fill="#fbfaf8"/>
+  <g transform="translate(2 2.5) scale(0.5)" fill="none" stroke="#191816" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2h18" /><rect width="18" height="12" x="3" y="6" rx="2" /><path d="M3 22h18" /></g>
 </svg>
