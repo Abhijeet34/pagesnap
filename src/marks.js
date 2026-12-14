@@ -1,6 +1,6 @@
 import { withScale } from './png.js';
 
-// Drawing only. A mark is { kind, from, to, points, text, size, color, opacity, base }
+// Drawing only. A mark is { kind, from, to, points, text, size, angle, color, opacity, base }
 // in image pixels; the viewer's preview and the exported picture both come from
 // drawMark, so they cannot differ.
 
@@ -11,7 +11,6 @@ const HEAD = 14;
 const FONT = 20;
 
 const measure = new OffscreenCanvas(1, 1).getContext('2d');
-const isArea = (kind) => kind === 'redact' || kind === 'highlight' || kind === 'crop';
 const font = (scale) => `600 ${FONT * scale}px Archivo, sans-serif`;
 
 // Whole pixels, outwards, so no sliver of what a cover hides shows at an edge.
@@ -23,57 +22,96 @@ const outwards = (points, pad = 0) => {
   return { x, y, w: Math.ceil(xs.reduce((a, b) => Math.max(a, b)) + pad) - x, h: Math.ceil(ys.reduce((a, b) => Math.max(a, b)) + pad) - y };
 };
 
-// Everything a mark paints falls inside this.
-export function boundsOf(mark, scale) {
-  if (isArea(mark.kind)) return outwards([mark.from, mark.to]);
-  if (mark.kind === 'draw') return outwards(mark.points, LINE * 2 * scale);
+export const turned = ([x, y], [cx, cy], angle) => {
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
+};
+const cornersOf = ({ x, y, w, h }) => [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+export const middleOf = ({ x, y, w, h }) => [x + w / 2, y + h / 2];
+
+// The box a mark is sized and turned by, before turning and without the room
+// its lines need.
+export function frameOf(mark, scale) {
   if (mark.kind === 'text') {
     const unit = scale * mark.size;
     measure.font = font(unit);
-    const [x, y] = mark.from;
-    return outwards([[x, y], [x + measure.measureText(mark.text).width, y + FONT * 1.3 * unit]], LINE * unit);
+    return { x: mark.from[0], y: mark.from[1], w: measure.measureText(mark.text).width, h: FONT * 1.3 * unit };
   }
-  return outwards([mark.from, mark.to], (mark.kind === 'arrow' ? HEAD : LINE * 2) * scale);
+  const points = mark.points ?? [mark.from, mark.to];
+  const least = (i) => points.reduce((v, p) => Math.min(v, p[i]), Infinity);
+  const most = (i) => points.reduce((v, p) => Math.max(v, p[i]), -Infinity);
+  const [x, y] = [least(0), least(1)];
+  return { x, y, w: most(0) - x, h: most(1) - y };
 }
 
-// The space a mark's own points take, without the room its lines need.
-export function spanOf(mark, scale) {
-  return mark.kind === 'text' ? boundsOf(mark, scale) : outwards(mark.points ?? [mark.from, mark.to]);
+// Everything a mark paints falls inside this.
+export function boundsOf(mark, scale) {
+  const frame = frameOf(mark, scale);
+  const room = { arrow: HEAD, box: LINE * 2, draw: LINE * 2, text: LINE * (mark.size ?? 1) }[mark.kind] ?? 0;
+  const { x, y, w, h } = outwards(cornersOf(frame), room * scale);
+  if (!mark.angle) return { x, y, w, h };
+  return outwards(cornersOf({ x, y, w, h }).map((p) => turned(p, middleOf(frame), mark.angle)));
 }
 
-// Where a mark can be taken hold of to size it: the two ends of an arrow, the
-// four corners of anything else.
+// A redaction stays level, as the slanted edge of a turned one would only half
+// cover the pixels along it. An arrow turns by its ends.
+export const canTurn = ({ kind }) => ['highlight', 'box', 'draw', 'text'].includes(kind);
+
+const toLine = ([px, py], [ax, ay], [bx, by]) => {
+  const [dx, dy] = [bx - ax, by - ay];
+  const t = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+};
+
+// Whether a mark is at this point, give or take `reach`. A box is only its
+// line, so what it frames can still be drawn on, unless `inside` counts too.
+export function isAt(mark, point, reach, scale, inside = false) {
+  if (mark.kind === 'arrow') return toLine(point, mark.from, mark.to) <= reach + LINE * scale;
+  const frame = frameOf(mark, scale);
+  const p = turned(point, middleOf(frame), -(mark.angle ?? 0));
+  if (mark.kind === 'draw' && !inside) return mark.points.some((to, i) => toLine(p, mark.points[Math.max(0, i - 1)], to) <= reach + LINE * scale);
+  const within = (by) => p[0] >= frame.x - by && p[0] <= frame.x + frame.w + by && p[1] >= frame.y - by && p[1] <= frame.y + frame.h + by;
+  return within(reach) && (mark.kind !== 'box' || inside || !within(-reach - LINE * scale));
+}
+
+// Where a mark can be taken hold of to size it, before turning: the two ends of
+// an arrow, the four corners of anything else.
 export function handlesOf(mark, scale) {
   if (mark.kind === 'arrow') return [['from', mark.from], ['to', mark.to]];
-  const { x, y, w, h } = boundsOf(mark, scale);
-  return [['nw', [x, y]], ['ne', [x + w, y]], ['sw', [x, y + h]], ['se', [x + w, y + h]]];
+  const corners = cornersOf(frameOf(mark, scale));
+  return ['nw', 'ne', 'sw', 'se'].map((name, i) => [name, corners[i]]);
 }
 
 // A mark with one of those moved by so much; the opposite one stays put.
 export function resized(mark, handle, [dx, dy], scale, { width, height }) {
-  const inside = ([x, y]) => [Math.min(Math.max(x, 0), width), Math.min(Math.max(y, 0), height)];
-  if (mark.kind === 'arrow') return { ...mark, [handle]: inside([mark[handle][0] + dx, mark[handle][1] + dy]) };
-  const [west, north] = [handle.includes('w'), handle.includes('n')];
+  // Inside the picture, unless it was already outside.
+  const pull = ([x, y]) => [
+    Math.min(Math.max(x + dx, Math.min(x, 0)), Math.max(x, width)),
+    Math.min(Math.max(y + dy, Math.min(y, 0)), Math.max(y, height)),
+  ];
+  if (mark.kind === 'arrow') return { ...mark, [handle]: pull(mark[handle]) };
+  const angle = mark.angle ?? 0;
+  const { x, y, w, h } = frameOf(mark, scale);
+  const centre = [x + w / 2, y + h / 2];
+  const side = [handle.includes('w') ? -1 : 1, handle.includes('n') ? -1 : 1];
+  const was = [side[0] * w, side[1] * h];
+  const corner = (sign) => turned([centre[0] + sign * was[0] / 2, centre[1] + sign * was[1] / 2], centre, angle);
+  const fixed = corner(-1);
+  const to = pull(corner(1));
+  // From the fixed corner to the moved one, as if the mark were level.
+  let now = turned([to[0] - fixed[0], to[1] - fixed[1]], [0, 0], -angle).map((v, i) => (was[i] ? v : 0));
+  let { size } = mark;
   if (mark.kind === 'text') {
-    const { x, y, w, h } = boundsOf(mark, scale);
     // Text keeps its proportions, so the direction pulled furthest decides.
-    const [px, py] = [(west ? -dx : dx) / w, (north ? -dy : dy) / h];
-    const size = Math.min(Math.max(mark.size * (1 + (Math.abs(px) > Math.abs(py) ? px : py)), 0.5), 12);
-    const k = size / mark.size;
-    const from = [(west ? x + w - w * k : x) + (mark.from[0] - x) * k, (north ? y + h - h * k : y) + (mark.from[1] - y) * k];
-    return { ...mark, size, from, to: from };
+    const [px, py] = now.map((v, i) => v / was[i]);
+    size = Math.min(Math.max(mark.size * (Math.abs(px - 1) > Math.abs(py - 1) ? px : py), 0.5), 12);
+    now = was.map((v) => v * size / mark.size);
   }
-  const points = mark.points ?? [mark.from, mark.to];
-  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
-  const least = (list) => list.reduce((a, b) => Math.min(a, b));
-  const most = (list) => list.reduce((a, b) => Math.max(a, b));
-  const fixed = [west ? most(xs) : least(xs), north ? most(ys) : least(ys)];
-  const corner = [west ? least(xs) : most(xs), north ? least(ys) : most(ys)];
-  const to = inside([corner[0] + dx, corner[1] + dy]);
-  if (!mark.points) return { ...mark, from: fixed, to };
   // Never quite flat: a drawing with no width could not be widened again.
-  const ratio = [0, 1].map((i) => (corner[i] === fixed[i] ? 1 : (to[i] - fixed[i]) / (corner[i] - fixed[i]) || 0.01));
-  return { ...mark, points: points.map((p) => p.map((v, i) => fixed[i] + (v - fixed[i]) * ratio[i])) };
+  const ratio = now.map((v, i) => (was[i] ? v / was[i] || 0.01 : 1));
+  const half = turned([now[0] / 2, now[1] / 2], [0, 0], angle);
+  const move = (p) => p.map((v, i) => fixed[i] + half[i] + (v - centre[i]) * ratio[i]);
+  return { ...mark, size, from: move(mark.from), to: move(mark.to), points: mark.points?.map(move) };
 }
 
 // The visible pixels along the outside edge of a cover. Kept per mark, which
@@ -223,6 +261,12 @@ function shape(ctx, mark, scale) {
 export function drawMark(ctx, mark, scale) {
   ctx.save();
   ctx.lineCap = ctx.lineJoin = 'round';
+  if (mark.angle) {
+    const [x, y] = middleOf(frameOf(mark, scale));
+    ctx.translate(x, y);
+    ctx.rotate(mark.angle);
+    ctx.translate(-x, -y);
+  }
   if (mark.kind === 'redact') tile(ctx, mark, boundsOf(mark, scale), scale);
   else shape(ctx, mark, scale);
   ctx.restore();

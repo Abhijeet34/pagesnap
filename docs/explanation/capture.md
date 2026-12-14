@@ -24,10 +24,13 @@ In a private window PageSnap runs separately, and its shots live in that window'
 ## Marking up
 
 Edit draws on the capture: redactions, highlights, arrows, boxes, freehand lines and text, each with its own opacity.
-Select moves, sizes or deletes a mark: drag it to move it, or a corner, or an arrow's end, to size it.
-These can be pulled only with Select or Crop on, so drawing beside a mark never resizes it.
+A mark just drawn is picked, whatever tool is on: drag it to move it, a corner or an arrow's end to size it, the dot to turn it, and Delete removes it.
+A click on another mark picks that one, and a double-click on text changes its words.
+A freehand stroke shows its corners only once clicked, so the next stroke of a word can start on it.
+After Done, a click on a mark in the picture opens Edit again with it picked.
+A redaction cannot be turned, as a slanted edge would only half cover the pixels along it.
 `⌘Z` or `Ctrl+Z` undoes.
-Without a pointer, Enter places a mark, the arrow keys move it, and with Shift they size it; freehand drawing needs a pointer.
+Without a pointer, Enter places a mark, the arrow keys move it, with Shift they size it, and `[` and `]` turn it; freehand drawing needs a pointer.
 
 A redaction replaces every pixel it covers with a shade of the page around it, taken only from pixels that stay visible.
 Its shade can be made stronger or fainter, which never changes what is under it: that is gone at every setting.

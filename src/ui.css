@@ -252,9 +252,10 @@ svg.icon {
 .marks.on[data-tool="select"] { cursor: default; }
 .marks.on[data-tool="text"] { cursor: text; }
 .marks canvas { position: absolute; pointer-events: none; }
-.marks .selected { position: absolute;  outline: 1px solid var(--hw-bg); box-shadow: 0 0 0 2px var(--hw-focus); pointer-events: none; }
+/* One thin line, so the mark's own line stays in sight under it. */
+.marks .selected { position: absolute; outline: 1px solid var(--hw-focus); pointer-events: none; }
 .marks .cropped-off { position: absolute; inset: 0; background: var(--hw-scrim); pointer-events: none; }
-.marks .selected i {
+.marks .selected :is(i, b) {
   position: absolute;
   width: 10px;
   height: 10px;
@@ -274,11 +275,21 @@ svg.icon {
 .marks .selected [data-handle="ne"]::after { inset: var(--out) var(--out) 0 0; }
 .marks .selected [data-handle="sw"]::after { inset: 0 0 var(--out) var(--out); }
 .marks .selected [data-handle="se"]::after { inset: 0 var(--out) var(--out) 0; }
+/* While drawing, a smaller one: the next mark may start close by. */
+.marks:not([data-tool="select"], [data-tool="crop"]) .selected i { --reach: -4px; --out: -6px; }
+/* An arrow has no box, only its two ends. */
+.marks .selected.line { outline: none; }
+.marks .selected b { top: -24px; left: 50%; cursor: grab; }
+.marks .selected b::before { content: ''; position: absolute; top: 8px; left: 2px; height: 14px; border-left: 2px solid var(--hw-focus); }
+.marks .selected b::after { content: ''; position: absolute; inset: -9px; }
+.marks .selected.below b { top: calc(100% + 24px); }
+.marks .selected.below b::before { top: -16px; }
 .marks .selected :is([data-handle="nw"], [data-handle="se"]) { cursor: nwse-resize; }
 .marks .selected :is([data-handle="ne"], [data-handle="sw"]) { cursor: nesw-resize; }
 .marks .typing {
   position: absolute;
-  width: 16em;
+  min-width: 4em;
+  field-sizing: content;
   padding: 0;
   border: 0;
   outline: 1px dashed var(--hw-focus);
@@ -344,6 +355,7 @@ svg.icon {
 .tools button:hover:not(:disabled) { background: var(--hw-fill-hover); }
 .tools button:disabled { color: var(--hw-text-disabled); }
 .tools .kinds button[aria-pressed="true"] { background: var(--hw-fill-hover); box-shadow: inset 0 0 0 1px var(--hw-line-strong); }
+.tools .history { margin-left: auto; }
 .tools .history .done { padding: 0 var(--hw-space-12); border: 1px solid var(--hw-line-strong); }
 .tools .colors { display: flex; }
 .tools .colors button { display: grid; place-items: center; width: calc(var(--hw-control-h) - 4px); height: var(--hw-control-h); padding: 0; border: 0; border-radius: var(--hw-radius-md); background: none; }
@@ -357,7 +369,8 @@ svg.icon {
 .tools .opacity { display: flex; gap: var(--hw-space-8); align-items: center; }
 .tools .opacity input { width: 96px; height: var(--hw-control-h); margin: 0; accent-color: var(--hw-ink); }
 .tools .opacity output { min-width: 4ch; font-variant-numeric: tabular-nums; }
-.tools .note { flex: 1 1 200px; margin: 0; color: var(--hw-text-muted); font-size: var(--hw-text-xs); }
+/* Two lines fit, so a longer hint does not move the picture mid-drag. */
+.tools .note { flex: 1 1 200px; display: grid; align-content: center; min-height: var(--hw-control-h); margin: 0; color: var(--hw-text-muted); font-size: var(--hw-text-xs); line-height: 1.3; }
 .actions > button[aria-pressed="true"] { background: var(--hw-fill-hover); box-shadow: inset 0 0 0 1px var(--hw-line-strong); }
 
 .empty { margin-top: 20vh; color: var(--hw-text-muted); }
@@ -492,7 +505,6 @@ svg.icon {
   .actions { flex-wrap: wrap; }
   .tools .note { order: 1; flex-basis: 100%; }
   .tools .kinds { flex-wrap: wrap; }
-  .tools .history { margin-left: auto; }
   .actions > button, .split > button { padding: 0 var(--hw-space-8); }
   .actions > button span, .split .download span, .tools .kinds :not([data-tool="crop"], [data-tool="redact"]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
