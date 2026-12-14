@@ -3,7 +3,8 @@ import { RECEIVER_URL } from './config.js';
 
 const EXPIRES_MS = 10 * 60 * 1000;
 
-export function setupShare(shot) {
+// `current` gives the image to send, marks painted in.
+export function setupShare(current) {
   const button = document.querySelector('.share');
   button.hidden = false;
 
@@ -89,6 +90,7 @@ export function setupShare(shot) {
       bar.hidden = true;
       sent.hidden = false;
       status.hidden = true;
+      sheet.classList.add('over');
       retire('Link used');
       session = null;
     }
@@ -100,6 +102,7 @@ export function setupShare(shot) {
     linkField.value = `${RECEIVER_URL}#${secret}`;
     copyLink.disabled = false;
     sent.hidden = true;
+    sheet.classList.remove('over');
     status.hidden = false;
     stopButton.textContent = 'Stop sharing';
     stopButton.classList.remove('finish');
@@ -108,12 +111,15 @@ export function setupShare(shot) {
     starting = true;
     let started;
     try {
-      started = await share({ blob: shot.blob, secret, onState: (s) => mine === attempt && onState(s) });
+      started = await share({ blob: await current(), secret, onState: (s) => mine === attempt && onState(s) });
     } catch (e) {
       console.error(e);
       if (mine === attempt) {
         retire('No link');
         setStatus(`Sharing could not start: ${e.message}`, { error: true });
+      } else if (sheet.open && !session) {
+        // Reopened while this one was starting: that click found it busy.
+        queueMicrotask(start);
       }
       return;
     } finally {

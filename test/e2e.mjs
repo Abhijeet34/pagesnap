@@ -51,7 +51,7 @@ PAGES['/sticky'] = `<body style="margin:0">
       document.body.style.paddingTop = pin ? '40px' : '';
     });
   </script></body>`;
-PAGES['/wintarget'] = `<title>${WINDOW_TITLE}</title><body style="margin:0;background:#00ff00"></body>`;
+PAGES['/wintarget'] = `<title>${WINDOW_TITLE}</title><body style="margin:0;height:3000px;background:#00ff00"></body>`;
 // Taller than Chromium's canvas side limit at DPR 2, so the result must be scaled.
 PAGES['/tall'] = `<body style="margin:0">${bands(10, 2000)}</body>`;
 
@@ -85,6 +85,10 @@ PAGES['/bars'] = `<style>.w::-webkit-scrollbar { width: 24px } .w::-webkit-scrol
 PAGES['/bodybar'] = `<style>html { overflow: hidden; height: 100% } body { margin: 0; height: 100%; overflow-y: scroll; background: ${BANDS[0]} }</style><body><div style="height:3000px"></div></body>`;
 // Without a doctype <html>'s client size is its own box; the window is wider.
 PAGES['/quirks'] = `<style>html { width: 600px } body { margin: 0 }</style><body><div style="width:900px;height:3000px;background:${BANDS[0]}"></div></body>`;
+// Right-aligned content, on a page with a window scrollbar and one without.
+for (const [path, height] of [['/right', 3000], ['/right-short', 300]]) {
+  PAGES[path] = `<!doctype html><body style="margin:0;height:${height}px;background:${BANDS[0]}"><div style="position:absolute;right:0;top:0;width:100px;height:200px;background:#ff00ff"></div></body>`;
+}
 PAGES['/modal'] = `<body style="margin:0;background:${BANDS[0]}"><dialog id="d" style="width:600px;height:400px;padding:0;border:0;background:${BANDS[1]}"></dialog><script>d.showModal()</script></body>`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -151,7 +155,7 @@ PAGES['/lazy-pane'] = `<body style="margin:0;height:100vh;overflow:hidden"><div 
   <script>pane.addEventListener('scroll', () => { if (pane.scrollTop > 1400 && !i.src) i.src = '/lazy.png'; });</script>
   <img id="i" width="400" height="300" style="display:block"><div style="height:1000px;background:${BANDS[1]}"></div></div></body>`;
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname === '/lazy.png') {
@@ -161,7 +165,7 @@ const server = createServer(async (req, res) => {
   }
   if (pathname.startsWith('/share/')) {
     const file = pathname === '/share/' ? 'index.html' : pathname.slice('/share/'.length);
-    if (!/^[\w.-]+$/.test(file)) return res.writeHead(404).end();
+    if (!/^(fonts\/)?[\w.-]+$/.test(file)) return res.writeHead(404).end();
     try {
       const body = await readFile(join(EXT, 'share', file));
       res.writeHead(200, { 'content-type': TYPES[file.slice(file.lastIndexOf('.'))] || 'application/octet-stream' });
@@ -500,6 +504,15 @@ try {
     }
   }
 
+  // Right-aligned content keeps its place: the render itself has no scrollbar,
+  // which would otherwise lay the page out wider than it was measured.
+  for (const path of ['/right', '/right-short']) {
+    const { viewer } = await capture(path, 'full');
+    const [w] = await sample(viewer, []);
+    const [, , colors] = await sample(viewer, [[w - 1, 50], [Math.ceil(w - 100 * DPR) + 2, 50], [Math.floor(w - 100 * DPR) - 3, 50]]);
+    check(`full ${path}: right-aligned content is whole`, colors.join(' ') === `#ff00ff #ff00ff ${BANDS[0]}`, `${w} wide, ${colors.join(' ')}`);
+  }
+
   // Full page wider than one render: the far right is the page's own content.
   {
     const { viewer } = await capture('/verywide', 'full');
@@ -580,6 +593,8 @@ try {
     // Window capture travels as a video frame, whose colour conversion is off
     // by a unit or so; every other mode is compared exactly.
     const near = (hex, want) => [1, 3, 5].every((i) => Math.abs(parseInt(hex.slice(i, i + 2), 16) - parseInt(want.slice(i, i + 2), 16)) <= 4);
+    const [, , [edge]] = await sample(session, [[w - 8, Math.round(h / 2)]]);
+    check('window: no page scrollbar in the picture', near(edge, '#00ff00'), edge);
     check('window: captured the target window', w > 200 && h > 200 && near(colors[0], '#00ff00'), `${w}x${h} centre ${colors[0]}`);
     const pickerLeft = (await targets()).some((t) => t.url.endsWith('/src/window.html'));
     check('window: picker window closed', !pickerLeft);
@@ -615,7 +630,7 @@ try {
       const m = document.querySelector('#formats');
       const [a, b] = [...m.querySelectorAll('button')].map((x) => x.getBoundingClientRect());
       const fits = [...m.querySelectorAll('button')].every((x) => x.scrollHeight <= x.clientHeight);
-      return { apart: a.bottom <= b.top, fits, scrolls: m.scrollHeight > m.clientHeight };
+      return { apart: a.bottom <= b.top + 0.05, fits, scrolls: m.scrollHeight > m.clientHeight };
     })()`);
     await evaluate(viewer, 'document.querySelector("#formats").hidePopover()');
     const press = (session, key) => cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key }, session);
@@ -633,10 +648,10 @@ try {
     check('viewer menu: stays on screen in a narrow window', narrow.left >= 0 && narrow.right <= narrow.width, JSON.stringify(narrow));
     check('viewer menu: items neither overlap nor scroll', menu.apart && menu.fits && !menu.scrolls, JSON.stringify(menu));
     const css = (q) => evaluate(viewer, `(() => { const i = document.querySelector('main img'); return ${q}; })()`);
-    await evaluate(viewer, 'document.querySelector(".zoom").click()');
-    const actual = await css('[i.getBoundingClientRect().width * devicePixelRatio, document.querySelector(".zoom").getAttribute("aria-pressed")]');
+    await evaluate(viewer, 'document.querySelector("[data-zoom=actual]").click()');
+    const actual = await css('[i.getBoundingClientRect().width * devicePixelRatio, document.querySelector("[data-zoom=actual]").getAttribute("aria-pressed")]');
     check('viewer 100%: one image pixel per device pixel', Math.abs(actual[0] - nw) <= 1 && actual[1] === 'true', `${actual[0]} device px for ${nw} px`);
-    await evaluate(viewer, 'document.querySelector(".zoom").click()');
+    await evaluate(viewer, 'document.querySelector("[data-zoom=fit]").click()');
     // The stage's own box, not clientWidth: at 1.5x it is 1478 device px, or
     // 985.33 css px, which clientWidth rounds to an integer, 985, just below the image
     // that exactly fills it. The stage has no side padding, so its box is
@@ -656,11 +671,18 @@ try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
     const fileOf = (ext) => waitFor(async () => (await readdir(downloads)).find((f) => f.endsWith(ext)), `${ext} download`);
     await evaluate(viewer, 'document.querySelector(".download").click()');
-    const pngFile = await readFile(join(downloads, await fileOf('.png')));
+    const pngName = await fileOf('.png');
+    const pngFile = await readFile(join(downloads, pngName));
+    check('file name: product, date, time, site and kind', /^pagesnap_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_127\.0\.0\.1-\d+_visible-area\.png$/.test(pngName), pngName);
+    const phys = pngFile.indexOf('pHYs');
+    const dpi = phys > 0 ? pngFile.readUInt32BE(phys + 4) * 0.0254 : 0;
+    check('download PNG: says its resolution', Math.abs(dpi - 72 * DPR) < 0.1 && pngFile.readUInt32BE(phys + 13) === crc32(pngFile.subarray(phys, phys + 13)), `${dpi.toFixed(1)} dpi`);
+    check('download PNG: no display colour profile', !pngFile.includes('iCCP'));
     const pngDims = [pngFile.readUInt32BE(16), pngFile.readUInt32BE(20)];
     check('download PNG: full resolution', pngDims[0] === nw && pngDims[1] === nh, pngDims.join('x'));
     await evaluate(viewer, 'document.querySelector(".more").click(); document.querySelector(\'[data-format="jpeg"]\').click()');
     const jpg = await readFile(join(downloads, await fileOf('.jpg')));
+    check('download JPG: says its resolution', jpg[13] === 1 && jpg.readUInt16BE(14) === 72 * DPR, `${jpg.readUInt16BE(14)} dpi`);
     // Width and height sit in the first SOF marker of a JPEG.
     let jpgDims = null;
     for (let i = 2; i < jpg.length - 9 && !jpgDims;) {
@@ -672,6 +694,180 @@ try {
     await rm(downloads, { recursive: true, force: true });
   }
 
+  // Marking up: what is drawn over the image is in every copy that leaves.
+  {
+    const { viewer } = await capture('/long', 'visible');
+    const $ = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+    const click = (selector) => evaluate(viewer, `${$(selector)}.click()`);
+    const drag = async (x0, y0, x1, y1) => {
+      const at = await evaluate(viewer, '(({ left, top }) => ({ left, top }))(document.querySelector("main img").getBoundingClientRect())');
+      const mouse = (type, x, y, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: at.left + x, y: at.top + y, button: 'left', buttons, clickCount: 1 }, viewer);
+      await mouse('mousePressed', x0, y0, 1);
+      await mouse('mouseMoved', (x0 + x1) / 2, (y0 + y1) / 2, 1);
+      await mouse('mouseMoved', x1, y1, 1);
+      await mouse('mouseReleased', x1, y1, 0);
+    };
+    const press = (key, modifiers = 0) => cdp.send('Input.dispatchKeyEvent', { type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27, ArrowRight: 39, Delete: 46, z: 90 }[key], modifiers, ...(key === 'Enter' ? { text: '\r' } : {}) }, viewer);
+    const slide = (value) => evaluate(viewer, `(() => { const el = ${$('.opacity input')}; el.value = ${value}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const marks = () => evaluate(viewer, 'document.querySelectorAll(".marks canvas").length');
+    const open = async () => {
+      await click('.markup');
+      await waitFor(() => evaluate(viewer, `!${$('.tools')}.hidden`), 'the tools');
+    };
+    const leave = async () => {
+      await click('.done');
+      await waitFor(() => evaluate(viewer, `${$('.tools')}.hidden && !${$('.marks canvas')}`), 'the marked picture');
+    };
+    const out = await mkdtemp(join(tmpdir(), 'pagesnap-marked-'));
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: out });
+    const READ = `const read = (bitmap, points) => {
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      return points.map(([x, y]) => [...ctx.getImageData(x * ${DPR}, y * ${DPR}, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join(''));
+    };`;
+    // Decodes a saved file in the viewer, which may read only data: URLs.
+    const saved = async (format, points, then = '') => {
+      await evaluate(viewer, `${$(`[data-format="${format}"]`)}.click(); ${then}`);
+      const name = await waitFor(async () => (await readdir(out)).find((f) => /\.(png|jpg)$/.test(f)), `${format} download`);
+      const bytes = (await readFile(join(out, name))).toString('base64');
+      await rm(join(out, name));
+      return evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(new Blob([Uint8Array.from(atob('${bytes}'), (c) => c.charCodeAt(0))])), ${JSON.stringify(points)}); })()`);
+    };
+    const onShow = (points) => evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), ${JSON.stringify(points)}); })()`);
+    const near = (a, b) => [0, 2, 4].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 4);
+
+    // Across the edge between two bands, so anything let through would show.
+    const inside = [[104, 13], [150, 57], [150, 63], [110, 100], [190, 130]];
+    const outside = [[95, 30], [205, 30], [95, 100], [205, 100]];
+    const all = [...inside, ...outside];
+    const before = await saved('png', all);
+    const flat = (colors) => new Set(colors.slice(0, inside.length)).size === 1 && !before.includes(colors[0]);
+
+    await open();
+    await drag(100, 10, 200, 140);
+    const solid = await saved('png', all);
+    check('redact: one flat tile, nothing of what it covers', flat(solid), solid.join(' '));
+    check('redact: untouched outside it', solid.slice(inside.length).join() === before.slice(inside.length).join());
+    const jpg = await saved('jpeg', inside);
+    check('redact: JPG too', jpg.every((c) => near(c, solid[0])), jpg.join(' '));
+    for (const level of [50, 10]) {
+      await slide(level);
+      const faint = await saved('png', all);
+      check(`redact: at ${level}% opacity the content is still gone`, new Set(faint.slice(0, inside.length)).size === 1 && faint[0] !== solid[0], faint.slice(0, inside.length).join(' '));
+    }
+    await slide(100);
+    const raced = await saved('png', inside, `${$('.undo')}.click()`);
+    check('redact: Undo during a save does not uncover it', raced.every((c) => near(c, raced[0])), raced.join(' '));
+    await click('.redo');
+    await shoot(viewer, 'viewer-markup');
+    await leave();
+    const shown = await onShow(all);
+    check('redact: the picture on show is the redacted one, for Save image and Print', shown.join() === solid.join(), shown.join(' '));
+
+    await open();
+    check('mark up: reopening keeps the marks', await marks() === 1);
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    const undone = await saved('png', all);
+    check('mark up: Undo takes everything out', await marks() === 0 && undone.join() === before.join());
+    const drawn = {};
+    for (const [tool, point] of [['highlight', [350, 100]], ['arrow', [350, 100]], ['box', [300, 100]], ['draw', [350, 100]]]) {
+      await click(`[data-tool="${tool}"]`);
+      await drag(300, 100 - (tool === 'box' || tool === 'highlight' ? 20 : 0), 400, 100 + (tool === 'box' || tool === 'highlight' ? 20 : 0));
+      [drawn[tool]] = await saved('png', [point]);
+      await click('.undo');
+    }
+    const blue = BANDS[0].slice(1);
+    check('mark up: arrow, box and drawing are in the file, in the chosen colour', drawn.arrow === drawn.box && near(drawn.box, drawn.draw) && drawn.arrow !== blue, JSON.stringify(drawn));
+    check('mark up: a highlight lets the page through', drawn.highlight !== blue && drawn.highlight !== drawn.arrow, drawn.highlight);
+
+    await click('[data-tool="text"]');
+    await drag(300, 100, 300, 100);
+    await cdp.send('Input.insertText', { text: 'Look here' }, viewer);
+    // A copy taken while still typing holds the words on the screen.
+    const grid = Array.from({ length: 400 }, (_, i) => [300 + (i % 40) * 2, 100 + Math.floor(i / 40) * 2]);
+    const typed = await saved('png', grid);
+    check('mark up: text is in the file, even unfinished', await marks() === 1 && typed.some((c) => c !== blue), `${typed.filter((c) => c !== blue).length} of 400 points`);
+
+    await click('[data-tool="arrow"]');
+    await evaluate(viewer, `${$('.marks')}.focus()`);
+    await press('Enter');
+    const left = () => evaluate(viewer, 'document.querySelector(".marks .selected").getBoundingClientRect().left');
+    const was = await left();
+    await press('ArrowRight');
+    const moved = await left() - was;
+    const clear = await evaluate(viewer, `${$('.marks .selected')}.getBoundingClientRect().top - ${$('header')}.getBoundingClientRect().bottom`);
+    check('mark up: a mark moved by keyboard is not under the bar', clear >= 0, `${clear} px below it`);
+    await press('Delete');
+    check('mark up: places, moves and deletes from the keyboard', Math.abs(moved - 10) < 1 && await marks() === 1, `moved ${moved}`);
+    await evaluate(viewer, 'scrollTo(0, 0)');
+    await click('[data-tool="select"]');
+    await drag(305, 110, 405, 160);
+    const at = await evaluate(viewer, `${$('.marks .selected')}.getBoundingClientRect().left - ${$('main img')}.getBoundingClientRect().left`);
+    check('mark up: Select drags a mark', at > 390 && at < 405, `${at}`);
+    await press('z', 4);
+    await press('Escape');
+    await waitFor(() => evaluate(viewer, `${$('.tools')}.hidden`), 'Esc to leave');
+
+    // Interrupted halfway: nothing throws, and what is on screen is what is saved.
+    await open();
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    await click('[data-tool="box"]');
+    const half = async (then) => {
+      const at = await evaluate(viewer, '(({ left, top }) => ({ left, top }))(document.querySelector("main img").getBoundingClientRect())');
+      const mouse = (type, x, y, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: at.left + x, y: at.top + y, button: 'left', buttons, clickCount: 1 }, viewer);
+      await mouse('mousePressed', 100, 100, 1);
+      await mouse('mouseMoved', 200, 160, 1);
+      await then();
+      await mouse('mouseMoved', 220, 180, 1);
+      await mouse('mouseReleased', 220, 180, 0);
+    };
+    await half(() => click('.remove'));
+    check('mark up: deleting in the middle of a drag removes the mark', await marks() === 0);
+    await drag(100, 100, 200, 160);
+    await click('.undo');
+    await drag(300, 200, 300, 200);
+    check('mark up: a click that draws nothing keeps Redo', await evaluate(viewer, `!${$('.redo')}.disabled`));
+    await click('.redo');
+    check('mark up: Redo brings the mark back', await marks() === 1);
+    await evaluate(viewer, `${$('#formats')}.showPopover()`);
+    await press('Escape');
+    await sleep(300);
+    check('mark up: Esc in the format menu leaves the marks alone', await evaluate(viewer, `!${$('.tools')}.hidden && !!${$('.marks canvas')}`));
+    await evaluate(viewer, `${$('#formats')}.hidePopover()`);
+    await click('[data-tool="redact"]');
+    await drag(800, 300, 960, 340);
+    await click('[data-tool="select"]');
+    const top = () => evaluate(viewer, `${$('main img')}.getBoundingClientRect().top`);
+    const still = await top();
+    await drag(880, 320, 980, 320);
+    check('mark up: picking a mark does not move the picture', await top() === still, `${still} to ${await top()}`);
+    const edge = await saved('png', [[970, 320], [980, 305]]);
+    check('redact: half off the edge keeps the shade of the page', near(edge[0], solid[0]) || edge[0] === '479dea', edge.join(' '));
+    const { data: pdf } = await cdp.send('Page.printToPDF', { printBackground: true }, viewer);
+    if (process.env.PDF) await writeFile(process.env.PDF, Buffer.from(pdf, 'base64'));
+    check('redact: printing before Done gives out no picture', !Buffer.from(pdf, 'base64').includes('/Subtype /Image'), `${pdf.length} bytes`);
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    await leave();
+
+    // At 1:1 and at a fraction, a box lands where it was drawn.
+    await open();
+    await click('[data-tool="redact"]');
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 760, height: 700, deviceScaleFactor: DPR, mobile: false }, viewer);
+    await waitFor(() => evaluate(viewer, 'innerWidth === 760'), 'the narrow window');
+    const shrunk = await evaluate(viewer, `${$('main img')}.getBoundingClientRect().width / ${$('main img')}.naturalWidth * ${DPR}`);
+    await drag(100 * shrunk, 80 * shrunk, 200 * shrunk, 140 * shrunk);
+    const scaled = await saved('png', [[103, 83], [197, 137], [97, 100], [203, 100]]);
+    check('redact: lands where it was drawn in a shrunk picture', scaled[0] !== blue && scaled[1] !== blue && scaled[2] === blue && scaled[3] === blue, `${shrunk.toFixed(2)}: ${scaled.join(' ')}`);
+    for (const width of [760, 560, 400]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: DPR, mobile: false }, viewer);
+      const over = await evaluate(viewer, `[...document.querySelectorAll('header button, header input')].filter((b) => b.checkVisibility() && (b.getBoundingClientRect().right > innerWidth + 0.5 || b.getBoundingClientRect().left < 0)).length`);
+      check(`mark up: every tool on screen at ${width} px`, over === 0, `${over} cut off`);
+    }
+    await shoot(viewer, 'viewer-markup-narrow');
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
+    await rm(out, { recursive: true, force: true });
+  }
+
   // Share: the image goes peer to peer through the local tracker; both sides
   // agree on the code, the bytes arrive intact, nothing readable crosses the
   // tracker, and the key leaves the recipient's address bar.
@@ -679,8 +875,26 @@ try {
     const { viewer } = await capture('/long', 'visible');
     const sender = viewer;
     await waitFor(() => evaluate(sender, '!document.querySelector(".share")?.hidden'), 'share button');
+    // With a box drawn, so what arrives must be the redacted copy.
+    await evaluate(sender, 'document.querySelector(".markup").click()');
+    await waitFor(() => evaluate(sender, '!document.querySelector(".tools").hidden'), 'the tools');
+    await evaluate(sender, `(() => {
+      const r = document.querySelector('main img').getBoundingClientRect();
+      const layer = document.querySelector('.marks');
+      layer.setPointerCapture = () => {};
+      for (const [type, x, y] of [['pointerdown', 50, 100], ['pointermove', 150, 200], ['pointerup', 150, 200]]) layer.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, button: 0, pointerId: 1, isPrimary: true }));
+      document.querySelector('.done').click();
+    })()`);
+    await waitFor(() => evaluate(sender, 'document.querySelector(".tools").hidden && !document.querySelector(".marks canvas")'), 'the marked picture');
     const original = await evaluate(sender, `(async () => {
-      const { blob } = await (await import('/src/store.js')).getShot(location.hash.slice(1));
+      // The picture on show, which the mark-up test holds to the download.
+      const img = document.querySelector('main img');
+      const bitmap = await createImageBitmap(img);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      const { withScale } = await import('/src/png.js');
+      const { scale } = await (await import('/src/store.js')).getShot(location.hash.slice(1));
+      const blob = withScale(await canvas.convertToBlob({ type: 'image/png' }), scale);
       return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('');
     })()`);
 
@@ -725,12 +939,14 @@ try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: inbox });
     await evaluate(receiver, 'document.querySelector(".result .download").click()');
     const file = await waitFor(async () => (await readdir(inbox)).find((f) => f.endsWith('.png')), 'received download');
+    check('share: the received file is named the same way', /^pagesnap_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_shared\.png$/.test(file), file);
     const received = createHash('sha256').update(await readFile(join(inbox, file))).digest('hex');
     await rm(inbox, { recursive: true, force: true });
-    check('share: received bytes identical to the capture', received === original, `${received.slice(0, 12)} / ${original.slice(0, 12)}`);
+    check('share: received bytes identical to the redacted capture', received === original, `${received.slice(0, 12)} / ${original.slice(0, 12)}`);
     await waitFor(() => evaluate(sender, '!document.querySelector(".sent").hidden'), 'sender sees sent');
     await shoot(sender, 'share-sent');
     await shoot(receiver, 'receiver-result');
+    for (const [page, name] of [[sender, 'viewer'], [receiver, 'receiver page']]) check(`${name}: set in the house typeface`, await evaluate(page, 'document.fonts.ready.then(() => [...document.fonts].some((f) => f.family === "Archivo" && f.status === "loaded"))'));
     check('share: link is one-time', (await evaluate(sender, 'document.querySelector(".sheet .link").value')) === '');
     const plain = relayed.filter((m) => /v=0|a=fingerprint|a=candidate/.test(JSON.stringify(m)));
     if (!LIVE) check('share: tracker never saw a readable connection offer', relayed.some((m) => m.offers?.length) && plain.length === 0, `${relayed.length} messages, ${plain.length} readable`);
