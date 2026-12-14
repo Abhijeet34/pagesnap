@@ -1,6 +1,6 @@
 import { withScale } from './png.js';
 
-// Drawing only. A mark is { kind, from, to, points, text, color, opacity, base }
+// Drawing only. A mark is { kind, from, to, points, text, size, color, opacity, base }
 // in image pixels; the viewer's preview and the exported picture both come from
 // drawMark, so they cannot differ.
 
@@ -11,6 +11,7 @@ const HEAD = 14;
 const FONT = 20;
 
 const measure = new OffscreenCanvas(1, 1).getContext('2d');
+const isArea = (kind) => kind === 'redact' || kind === 'highlight' || kind === 'crop';
 const font = (scale) => `600 ${FONT * scale}px Archivo, sans-serif`;
 
 // Whole pixels, outwards, so no sliver of what a cover hides shows at an edge.
@@ -24,14 +25,55 @@ const outwards = (points, pad = 0) => {
 
 // Everything a mark paints falls inside this.
 export function boundsOf(mark, scale) {
-  if (mark.kind === 'redact' || mark.kind === 'highlight') return outwards([mark.from, mark.to]);
+  if (isArea(mark.kind)) return outwards([mark.from, mark.to]);
   if (mark.kind === 'draw') return outwards(mark.points, LINE * 2 * scale);
   if (mark.kind === 'text') {
-    measure.font = font(scale);
+    const unit = scale * mark.size;
+    measure.font = font(unit);
     const [x, y] = mark.from;
-    return outwards([[x, y], [x + measure.measureText(mark.text).width, y + FONT * 1.3 * scale]], LINE * scale);
+    return outwards([[x, y], [x + measure.measureText(mark.text).width, y + FONT * 1.3 * unit]], LINE * unit);
   }
   return outwards([mark.from, mark.to], (mark.kind === 'arrow' ? HEAD : LINE * 2) * scale);
+}
+
+// The space a mark's own points take, without the room its lines need.
+export function spanOf(mark, scale) {
+  return mark.kind === 'text' ? boundsOf(mark, scale) : outwards(mark.points ?? [mark.from, mark.to]);
+}
+
+// Where a mark can be taken hold of to size it: the two ends of an arrow, the
+// four corners of anything else.
+export function handlesOf(mark, scale) {
+  if (mark.kind === 'arrow') return [['from', mark.from], ['to', mark.to]];
+  const { x, y, w, h } = boundsOf(mark, scale);
+  return [['nw', [x, y]], ['ne', [x + w, y]], ['sw', [x, y + h]], ['se', [x + w, y + h]]];
+}
+
+// A mark with one of those moved by so much; the opposite one stays put.
+export function resized(mark, handle, [dx, dy], scale, { width, height }) {
+  const inside = ([x, y]) => [Math.min(Math.max(x, 0), width), Math.min(Math.max(y, 0), height)];
+  if (mark.kind === 'arrow') return { ...mark, [handle]: inside([mark[handle][0] + dx, mark[handle][1] + dy]) };
+  const [west, north] = [handle.includes('w'), handle.includes('n')];
+  if (mark.kind === 'text') {
+    const { x, y, w, h } = boundsOf(mark, scale);
+    // Text keeps its proportions, so the direction pulled furthest decides.
+    const [px, py] = [(west ? -dx : dx) / w, (north ? -dy : dy) / h];
+    const size = Math.min(Math.max(mark.size * (1 + (Math.abs(px) > Math.abs(py) ? px : py)), 0.5), 12);
+    const k = size / mark.size;
+    const from = [(west ? x + w - w * k : x) + (mark.from[0] - x) * k, (north ? y + h - h * k : y) + (mark.from[1] - y) * k];
+    return { ...mark, size, from, to: from };
+  }
+  const points = mark.points ?? [mark.from, mark.to];
+  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+  const least = (list) => list.reduce((a, b) => Math.min(a, b));
+  const most = (list) => list.reduce((a, b) => Math.max(a, b));
+  const fixed = [west ? most(xs) : least(xs), north ? most(ys) : least(ys)];
+  const corner = [west ? least(xs) : most(xs), north ? least(ys) : most(ys)];
+  const to = inside([corner[0] + dx, corner[1] + dy]);
+  if (!mark.points) return { ...mark, from: fixed, to };
+  // Never quite flat: a drawing with no width could not be widened again.
+  const ratio = [0, 1].map((i) => (corner[i] === fixed[i] ? 1 : (to[i] - fixed[i]) / (corner[i] - fixed[i]) || 0.01));
+  return { ...mark, points: points.map((p) => p.map((v, i) => fixed[i] + (v - fixed[i]) * ratio[i])) };
 }
 
 // The visible pixels along the outside edge of a cover. Kept per mark, which
@@ -54,16 +96,19 @@ function ring(source, mark, { width, height }) {
 }
 
 // The commonest colour around a cover: the page behind it. Pixels under any
-// other cover are left out, so a tile never takes its shade from something
-// hidden.
+// other cover, or cropped away, are left out, so a tile never takes its shade
+// from something hidden.
 export function surround(source, mark, marks, size) {
   const others = marks.filter((m) => m.kind === 'redact' && m !== mark).map((m) => boundsOf(m, 1));
+  const crop = marks.find((m) => m.kind === 'crop');
+  const kept = crop && boundsOf(crop, 1);
+  const within = (o, px, py) => px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h;
   const counts = new Map();
   for (const { sx, sy, sw, data } of ring(source, mark, size)) {
     for (let i = 0; i < data.length; i += 4) {
       const px = sx + (i / 4) % sw;
       const py = sy + Math.floor(i / 4 / sw);
-      if (others.some((o) => px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h)) continue;
+      if ((kept && !within(kept, px, py)) || others.some((o) => within(o, px, py))) continue;
       const key = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -78,8 +123,10 @@ export function surround(source, mark, marks, size) {
 // page colour around it. Never a blur: blurred and pixelated text can be
 // recovered (Hill et al., PoPETs 2016).
 function tile(ctx, { base, opacity }, { x, y, w, h }, scale) {
+  // Even at its faintest a reader can tell that something was taken out.
+  const strength = 0.4 + 0.6 * opacity;
   const light = base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114 > 128;
-  const shade = (by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * opacity)).join(' ')})`;
+  const shade = (by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * strength)).join(' ')})`;
   ctx.fillStyle = shade(light ? 0.12 : 0.18);
   ctx.fillRect(x, y, w, h);
   const line = Math.max(1, Math.round(scale));
@@ -133,6 +180,7 @@ function shape(ctx, mark, scale) {
   const halo = '#fff';
   ctx.fillStyle = ctx.strokeStyle = halo;
   if (mark.kind === 'text') {
+    scale *= mark.size;
     ctx.font = font(scale);
     ctx.textBaseline = 'top';
     const [x, y] = [mark.from[0], mark.from[1] + FONT * 0.15 * scale];
@@ -184,11 +232,15 @@ export function drawMark(ctx, mark, scale) {
 export async function flatten({ blob, scale: saved }, marks) {
   const scale = saved ?? 1;
   const bitmap = await createImageBitmap(blob);
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const crop = marks.find((m) => m.kind === 'crop');
+  const kept = crop ? boundsOf(crop, scale) : { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
+  const canvas = new OffscreenCanvas(kept.w, kept.h);
   const ctx = canvas.getContext('2d');
+  ctx.translate(-kept.x, -kept.y);
   ctx.drawImage(bitmap, 0, 0);
   bitmap.close();
   for (const mark of marks) {
+    if (mark === crop) continue;
     if (alphaOf(mark) === 1 && blendOf(mark) === 'normal') {
       drawMark(ctx, mark, scale);
       continue;

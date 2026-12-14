@@ -11,7 +11,7 @@ import { once } from 'node:events';
 import { cp, mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -19,6 +19,9 @@ const BROWSER = process.argv[2] || process.env.BROWSER || '/Applications/Brave B
 const ROOT = resolve(import.meta.dirname, '..');
 // PAGESNAP_DPR=1.5 exercises fractional pixel ratios, where frame seams show up.
 const DPR = Number(process.env.PAGESNAP_DPR || 2);
+// PAGESNAP_WIDE=1 plays a wide-gamut display, as Macs have, whose captures come
+// in the display's own colours.
+const WIDE = process.env.PAGESNAP_WIDE === '1';
 // PAGESNAP_HEADED=1 runs a visible window, which also exercises Window capture:
 // the picker is answered by a flag that selects this test's own window by
 // title, so nothing else on screen is ever captured.
@@ -151,6 +154,17 @@ PAGES['/lazy'] = `<body style="margin:0"><div style="height:5000px;background:${
   <img loading="lazy" src="/lazy.png" width="400" height="300" style="display:block">
   <div style="height:1000px;background:${BANDS[1]}"></div></body>`;
 
+// Images a script fills in on the way down: one page through an observer, one
+// through a scroll handler that runs at most every 60 ms.
+const lazyRows = `${Array.from({ length: 12 }, () => `<div style="height:900px;background:${BANDS[0]}"></div><img data-src="/lazy.png" width="400" height="100" style="display:block">`).join('')}`;
+PAGES['/lazy-observer'] = `<body style="margin:0">${lazyRows}<script>
+  const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) e.target.src = e.target.dataset.src; });
+  document.querySelectorAll('img').forEach((i) => seen.observe(i));</script></body>`;
+PAGES['/lazy-handler'] = `<body style="margin:0">${lazyRows}<script>
+  let due;
+  const fill = () => { due = null; for (const i of document.querySelectorAll('img')) { const r = i.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) i.src = i.dataset.src; } };
+  addEventListener('scroll', () => { due ??= setTimeout(fill, 60); });</script></body>`;
+
 PAGES['/lazy-pane'] = `<body style="margin:0;height:100vh;overflow:hidden"><div id="pane" style="position:absolute;inset:0;overflow:auto"><div style="height:2000px;background:${BANDS[0]}"></div>
   <script>pane.addEventListener('scroll', () => { if (pane.scrollTop > 1400 && !i.src) i.src = '/lazy.png'; });</script>
   <img id="i" width="400" height="300" style="display:block"><div style="height:1000px;background:${BANDS[1]}"></div></div></body>`;
@@ -262,7 +276,7 @@ const browser = spawn(BROWSER, [
   // A visible window is colour-managed to the display's profile; sRGB keeps the
   // exact colour checks meaningful.
   ...(HEADED ? [`--auto-select-desktop-capture-source=${WINDOW_TITLE}`, '--force-color-profile=srgb'] : ['--headless=new']), `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--enable-unsafe-extension-debugging',
-  '--no-first-run', `--window-size=${W},${H}`, `--force-device-scale-factor=${DPR}`, 'about:blank',
+  '--no-first-run', ...(WIDE ? ['--force-color-profile=display-p3-d65'] : []), `--window-size=${W},${H}`, `--force-device-scale-factor=${DPR}`, 'about:blank',
 ], { stdio: 'ignore' });
 
 let failures = 0;
@@ -421,12 +435,17 @@ try {
   }
 
   // Returns [width, height, hex at each [x, y] in image pixels].
+  // The way to the display's colours and back rounds by a few units, so there a
+  // colour that close to one the pages use counts as it. An unconverted one is
+  // tens of units off.
+  const CLOSEST = `const closest = (hex) => ${WIDE ? `${JSON.stringify([...BANDS, HEADER, LAZY, '#ff00ff', '#00ff00'])}.find((c) => [1, 3, 5].every((i) => Math.abs(parseInt(c.slice(i, i + 2), 16) - parseInt(hex.slice(i, i + 2), 16)) <= 8)) ?? ` : ''}hex;`;
   const sample = (session, points) => evaluate(session, `(async () => {
     const img = document.querySelector('main img');
     const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0);
-    const hex = ([x, y]) => '#' + [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join('');
+    ${CLOSEST}
+    const hex = ([x, y]) => closest('#' + [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join(''));
     return [img.naturalWidth, img.naturalHeight, ${JSON.stringify(points)}.map(hex)];
   })()`);
 
@@ -440,8 +459,9 @@ try {
     const data = ctx.getImageData(${x}, 0, 1, img.naturalHeight).data;
     const ok = new Set(${JSON.stringify(palette)});
     const bad = [];
+    ${CLOSEST}
     for (let i = 0; i < data.length; i += 4) {
-      const hex = '#' + [data[i], data[i + 1], data[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+      const hex = closest('#' + [data[i], data[i + 1], data[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''));
       if (data[i + 3] !== 255 || !ok.has(hex)) bad.push(\`y=\${i / 4} \${hex}/\${data[i + 3]}\`);
     }
     return bad;
@@ -556,19 +576,31 @@ try {
     check('wide: horizontal position restored', x === 500, `scrollX=${x}`);
   }
 
-  // Switching tabs mid-capture fails cleanly instead of stitching another tab
-  // into the image, and leaves the page as it was.
+  // Switching tabs mid-capture never puts another tab into the image, and leaves
+  // the page as it was. Stitching always stops with an error. A Full page may
+  // also finish, as Chrome can keep drawing a tab it is capturing: then the
+  // picture has to be right from top to bottom.
   for (const mode of ['scroll', 'full']) {
     const { targetId, page, popupSession, seen } = await openPopup('/tall');
     await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => { chrome.runtime.sendMessage({ type: 'capture', mode: '${mode}', tabId: t.id }); })`);
     await sleep(mode === 'full' ? 800 : 1500);
     const other = await cdp.send('Target.createTarget', { url: origin + '/wide' });
+    const finished = async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#') && !t.url.endsWith('#none'));
     const error = await waitFor(async () => {
       const title = await extensionError();
-      return title !== 'PageSnap' && title;
+      return title !== 'PageSnap' ? title : (await finished()) && 'finished';
     }, 'capture error', 20_000).catch(() => 'no error reported');
-    const viewer = (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#') && !t.url.endsWith('#none'));
-    check(`tab switch, ${mode}: capture aborted with an error`, !viewer && /switched|hidden/i.test(error), error);
+    const viewer = await finished();
+    if (viewer && mode === 'full') {
+      const session = await attach(viewer.targetId);
+      await waitFor(() => evaluate(session, 'document.querySelector("main img")?.naturalWidth > 0'), 'the picture');
+      const height = await evaluate(session, 'document.querySelector("main img").naturalHeight');
+      const [, , colors] = await sample(session, BANDS.slice(0, 10).map((_, i) => [20, Math.round((i + 0.5) * height / 10)]));
+      check('tab switch, full: finished with the right tab throughout', colors.every((c, i) => c === BANDS[i]), colors.join(' '));
+      await cdp.send('Target.closeTarget', { targetId: viewer.targetId });
+    } else {
+      check(`tab switch, ${mode}: capture aborted with an error`, !viewer && /switched|hidden/i.test(error), error);
+    }
     await cdp.send('Target.activateTarget', { targetId });
     await sleep(500);
     const left = await evaluate(page, `({ marks: document.querySelectorAll('[data-pagesnap-hide],[data-pagesnap-unstick]').length, y: scrollY })`);
@@ -609,6 +641,12 @@ try {
     check('lazy: below-the-fold image loaded in the capture', colors[0] === LAZY, `${w}x${h} ${colors[0]} page img ${lazyState}`);
     const percents = progress.map((p) => Number(p.match(/(\d+)%/)?.[1])).filter(Number.isFinite);
     check('progress: popup showed rising percentages', percents.length >= 2 && percents.at(-1) > percents[0], progress.join(' | '));
+  }
+
+  for (const path of ['/lazy-observer', '/lazy-handler']) {
+    const { viewer } = await capture(path, 'full');
+    const [, , colors] = await sample(viewer, Array.from({ length: 12 }, (_, i) => [200 * DPR, (i * 1000 + 950) * DPR]));
+    check(`${path}: every image a script loads on the way down is in the capture`, colors.every((c) => c === LAZY), `${colors.filter((c) => c === LAZY).length} of 12`);
   }
 
   // Stitching waits for an image that is still loading when it scrolls into view.
@@ -716,7 +754,7 @@ try {
     };
     const leave = async () => {
       await click('.done');
-      await waitFor(() => evaluate(viewer, `${$('.tools')}.hidden && !${$('.marks canvas')}`), 'the marked picture');
+      await waitFor(() => evaluate(viewer, `${$('.tools')}.hidden && !${$('.marks canvas, .marks .cropped-off')}`), 'the marked picture');
     };
     const out = await mkdtemp(join(tmpdir(), 'pagesnap-marked-'));
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: out });
@@ -848,6 +886,274 @@ try {
     check('redact: printing before Done gives out no picture', !Buffer.from(pdf, 'base64').includes('/Subtype /Image'), `${pdf.length} bytes`);
     while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
     await leave();
+
+    // Sizing with the mouse: the corner pulled moves, the opposite one stays.
+    await open();
+    await click('[data-tool="redact"]');
+    await drag(100, 100, 200, 160);
+    await drag(202, 162, 260, 200);
+    check('mark up: drawing from where a mark ends starts a new one', await marks() === 2);
+    await click('.undo');
+    const pull = async (handle, dx, dy) => {
+      const [x, y] = await evaluate(viewer, `(() => { const a = ${$('main img')}.getBoundingClientRect(); const b = document.querySelector('.marks [data-handle="${handle}"]').getBoundingClientRect(); return [b.x + b.width / 2 - a.x, b.y + b.height / 2 - a.y]; })()`);
+      await drag(x, y, x + dx, y + dy);
+    };
+    await click('[data-tool="select"]');
+    await drag(150, 130, 150, 130);
+    await pull('se', 100, 60);
+    const grown = await saved('png', [[104, 104], [296, 216], [304, 150], [150, 224]]);
+    check('mark up: a corner sizes a redaction', grown[0] === '479dea' && grown[1] === '479dea' && grown[2] === blue && grown[3] === blue, grown.join(' '));
+    await pull('nw', 100, 60);
+    const trimmed = await saved('png', [[196, 156], [204, 164], [296, 216]]);
+    check('mark up: the opposite corner stays put', trimmed.join() === [blue, '479dea', '479dea'].join(), trimmed.join(' '));
+    await click('.undo');
+    await click('.undo');
+    const back = await saved('png', [[196, 156], [204, 164]]);
+    check('mark up: each sizing is one step to undo', back.join() === ['479dea', blue].join(), back.join(' '));
+    await drag(150, 130, 150, 130);
+    await pull('se', -100, -60);
+    const kept = await saved('png', [[110, 110]]);
+    check('mark up: a redaction sized down to nothing comes back', await marks() === 1 && kept[0] === '479dea', kept.join());
+    await click('.undo');
+    await click('[data-tool="redact"]');
+    await drag(100, 100, 118, 118);
+    await click('[data-tool="select"]');
+    await drag(109, 109, 109, 109);
+    await drag(109, 109, 159, 109);
+    const carried = await evaluate(viewer, `(() => { const r = ${$('.marks canvas')}.getBoundingClientRect(); return [Math.round(r.left - ${$('main img')}.getBoundingClientRect().left), Math.round(r.width)]; })()`);
+    check('mark up: a small mark still moves when selected', Math.abs(carried[0] - 150) <= 1 && Math.abs(carried[1] - 18) <= 1, carried.join());
+    for (let i = 0; i < 4; i++) await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 8 }, viewer);
+    const shrunkBy = await evaluate(viewer, `(() => { const r = ${$('.marks canvas')}.getBoundingClientRect(); return [Math.round(r.left - ${$('main img')}.getBoundingClientRect().left), Math.round(r.width)]; })()`);
+    check('mark up: shrinking by keyboard stops instead of turning over', Math.abs(shrunkBy[0] - 150) <= 1 && Math.abs(shrunkBy[1] - 8) <= 1, shrunkBy.join());
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    await click('[data-tool="arrow"]');
+    await drag(300, 100, 400, 100);
+    await click('[data-tool="select"]');
+    await drag(350, 100, 350, 100);
+    await pull('to', 0, 80);
+    const turned = await saved('png', [[350, 140], [350, 100]]);
+    check('mark up: an arrow is turned by its end', turned[0] !== blue && turned[1] === blue, turned.join(' '));
+    await click('.undo');
+    await click('.undo');
+    const size = () => evaluate(viewer, `(() => { const r = ${$('.marks canvas')}.getBoundingClientRect(); return [r.width, r.height]; })()`);
+    await click('[data-tool="text"]');
+    await drag(300, 100, 300, 100);
+    await cdp.send('Input.insertText', { text: 'Look' }, viewer);
+    await press('Enter');
+    const small = await size();
+    await click('[data-tool="select"]');
+    await drag(310, 110, 310, 110);
+    await pull('se', small[0], small[1]);
+    const large = await size();
+    check('mark up: text grows in proportion', Math.abs(large[0] / small[0] - 2) < 0.1 && Math.abs(large[1] / small[1] - 2) < 0.1, `${small} to ${large}`);
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    await click('[data-tool="draw"]');
+    await drag(500, 100, 600, 140);
+    await click('[data-tool="select"]');
+    await drag(550, 120, 550, 120);
+    await pull('se', 100, 40);
+    const wide = await evaluate(viewer, `${$('.marks .selected')}.getBoundingClientRect().width`);
+    check('mark up: a drawing is sized as a whole', wide > 195 && wide < 225, `${wide}`);
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+
+    // Crop: what is outside is in no copy, and what is inside stays in place.
+    const file = async (format) => {
+      await evaluate(viewer, `${$(`[data-format="${format}"]`)}.click()`);
+      const name = await waitFor(async () => (await readdir(out)).find((f) => /\.(png|jpg|pdf)$/.test(f)), `${format} download`);
+      const bytes = await readFile(join(out, name));
+      await rm(join(out, name));
+      return { name, bytes };
+    };
+    const dims = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)].join('x');
+    await click('[data-tool="redact"]');
+    await drag(250, 80, 350, 120);
+    await click('[data-tool="crop"]');
+    await drag(200, 20, 400, 220);
+    const want = `${200 * DPR}x${200 * DPR}`;
+    check('crop: the file is the size kept', dims((await file('png')).bytes) === want, want);
+    const cut = await saved('png', [[2, 2], [2, 38], [2, 42], [60, 70], [45, 70], [60, 102]]);
+    check('crop: what is kept is exact, marks included', cut.join() === ['ff0000', 'ff0000', blue, '479dea', blue, blue].join(), cut.join(' '));
+    await evaluate(viewer, `${$('.marks')}.focus()`);
+    await press('Enter');
+    check('crop: Enter after cropping keeps that crop', dims((await file('png')).bytes) === want);
+    await pull('se', 50, 30);
+    check('crop: a corner sizes it', dims((await file('png')).bytes) === `${250 * DPR}x${230 * DPR}`);
+    await drag(300, 150, 900, 150);
+    check('crop: stops at the edge of the picture', dims((await file('png')).bytes) === `${250 * DPR}x${230 * DPR}` && (await saved('png', [[249, 100]]))[0] === blue);
+    await click('.undo');
+    await drag(600, 100, 700, 200);
+    check('crop: a new one replaces the last', dims((await file('png')).bytes) === `${100 * DPR}x${100 * DPR}`);
+    await click('.undo');
+    await shoot(viewer, 'viewer-crop');
+    await leave();
+    const result = await evaluate(viewer, `(() => { const i = ${$('main img')}; return [i.naturalWidth, i.naturalHeight, Math.round(i.getBoundingClientRect().width * ${DPR}), ${$('.meta p')}.textContent].join(' '); })()`);
+    check('crop: the viewer shows the cropped picture at its own size', result.startsWith(`${250 * DPR} ${230 * DPR} ${250 * DPR} `) && result.includes(`${250 * DPR} × ${230 * DPR}`), result);
+    await shoot(viewer, 'viewer-cropped');
+
+    // PDF: one page as large as the picture on screen, every pixel as it was.
+    const { name: pdfName, bytes: doc } = await file('pdf');
+    const text = doc.toString('latin1');
+    const page = text.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/).slice(1).map(Number);
+    check('pdf: one page, 96 pixels to the inch', pdfName.endsWith('.pdf') && Math.abs(page[0] - 187.5) < 0.01 && Math.abs(page[1] - 172.5) < 0.01, `${pdfName} ${page.join('x')} pt`);
+    const start = Number(text.match(/startxref\n(\d+)/)[1]);
+    const offsets = [...text.slice(start).matchAll(/(\d{10}) 00000 n/g)].map((m) => Number(m[1]));
+    check('pdf: the table of contents is right', text.startsWith('xref', start) && offsets.length === 5 && text.charCodeAt(10) > 127 && offsets.every((o, i) => text.startsWith(`${i + 1} 0 obj`, o)));
+    check('pdf: names no program, author or date', !/Producer|Creator|Author|Title|CreationDate|ModDate/.test(text));
+    const head = text.indexOf('/Subtype /Image');
+    const from = text.indexOf('stream\n', head) + 7;
+    const packed = doc.subarray(from, from + Number(text.slice(head).match(/\/Length (\d+)/)[1]));
+    // A PNG around the same packed pixels, so the browser can read them.
+    const part = (type, data) => {
+      const body = Buffer.concat([Buffer.from(type), data]);
+      const frame = Buffer.alloc(8);
+      frame.writeUInt32BE(data.length, 0);
+      frame.writeUInt32BE(crc32(body), 4);
+      return Buffer.concat([frame.subarray(0, 4), body, frame.subarray(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(250 * DPR, 0);
+    ihdr.writeUInt32BE(230 * DPR, 4);
+    ihdr.set([8, 2], 8);
+    const rebuilt = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', ihdr), part('IDAT', packed), part('IEND', Buffer.alloc(0))]);
+    const same = await evaluate(viewer, `(async () => {
+      const data = async (source) => { const b = await createImageBitmap(source); const c = new OffscreenCanvas(b.width, b.height).getContext('2d'); c.drawImage(b, 0, 0); return c.getImageData(0, 0, b.width, b.height).data; };
+      const [a, b] = [await data(new Blob([Uint8Array.from(atob('${rebuilt.toString('base64')}'), (c) => c.charCodeAt(0))])), await data(${$('main img')})];
+      return a.length === b.length && a.every((v, i) => v === b[i]);
+    })()`);
+    check('pdf: holds exactly the picture on show', same && inflateSync(packed).length === 230 * DPR * (250 * DPR * 3 + 1));
+    await open();
+    check('crop: reopening shows the whole picture again', await evaluate(viewer, `${$('main img')}.naturalWidth`) > 250 * DPR);
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    check('crop: Undo brings the whole picture back', (await saved('png', all)).join() === before.join());
+    await evaluate(viewer, `${$('.marks')}.focus()`);
+    await click('[data-tool="crop"]');
+    await press('Enter');
+    await click('[data-tool="box"]');
+    await drag(2, 2, 60, 40);
+    check('crop: a mark drawn outside it is dimmed too', await evaluate(viewer, `${$('.sheet-of-marks')}.lastElementChild.className`) === 'cropped-off');
+    await click('[data-tool="crop"]');
+    await evaluate(viewer, `${$('[data-tool="crop"]')}.focus()`);
+    await press('Delete');
+    check('crop: placed and removed from the keyboard', await evaluate(viewer, `!${$('.marks .cropped-off')}`));
+    while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+    await leave();
+
+    // Copy and the keys: the clipboard is stood in for, never the real one.
+    await open();
+    await click('[data-tool="redact"]');
+    await drag(100, 100, 200, 160);
+    await evaluate(viewer, `(() => { navigator.clipboard.write = async ([item]) => { globalThis.copied = await item.getType('image/png'); globalThis.copies = (globalThis.copies ?? 0) + 1; }; })()`);
+    const said = (text) => waitFor(() => evaluate(viewer, `${$('.said')}.textContent.includes(${JSON.stringify(text)})`), `"${text}"`);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 4 }, viewer);
+    await said('Copied');
+    const inCopy = await evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(copied), [[104, 104], [196, 156], [96, 120]]); })()`);
+    check('copy: Cmd+C copies the edited picture and says so', inCopy.join() === ['479dea', '479dea', blue].join(), inCopy.join(' '));
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4 }, viewer);
+    for (let i = 0; i < 5; i++) await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4, autoRepeat: true }, viewer);
+    await sleep(800);
+    const byKey = (await readdir(out)).filter((f) => f.endsWith('.png'));
+    check('download: Cmd+S held down saves once', byKey.length === 1, `${byKey.length}`);
+    for (const f of byKey) await rm(join(out, f));
+
+    // A redaction made while a copy is still under way is in the next copy,
+    // and the first one is not reported as if it were the last.
+    await evaluate(viewer, `(() => { globalThis.sizes = []; const real = navigator.clipboard.write; navigator.clipboard.write = async (items) => { await new Promise((r) => setTimeout(r, 700)); await real(items); sizes.push(${$('.said')}.textContent); }; })()`);
+    await click('.copy');
+    await drag(500, 60, 560, 120);
+    await click('.copy');
+    await waitFor(() => evaluate(viewer, 'sizes.length === 2'), 'both copies');
+    await said('Copied');
+    const late = await evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(copied), [[504, 64]]); })()`);
+    check('copy: pressed again after a late redaction, the last copy has it', late[0] === '479dea', late.join());
+    await click('.undo');
+    await evaluate(viewer, `navigator.clipboard.write = async ([item]) => { await item.getType('image/png'); copies++; }; copies = 1; 0`);
+
+    // A mark that exists can be given another colour and opacity.
+    await click('[data-tool="box"]');
+    await drag(300, 60, 400, 120);
+    const [red] = await saved('png', [[300, 90]]);
+    await click('[data-color="green-9"]');
+    const [green] = await saved('png', [[300, 90]]);
+    await slide(40);
+    const [pale] = await saved('png', [[300, 90]]);
+    check('edit: colour and opacity apply to the mark just drawn', new Set([red, green, pale, blue]).size === 4, [red, green, pale].join(' '));
+    await slide(100);
+
+    // When the picture cannot be made, nothing leaves and nothing is lost.
+    await evaluate(viewer, `(() => { const p = OffscreenCanvas.prototype; p.real = p.convertToBlob; p.convertToBlob = async () => { throw new Error('no memory'); }; })()`);
+    await drag(420, 60, 460, 120);
+    for (const format of ['png', 'jpeg', 'pdf']) {
+      await evaluate(viewer, `${$(`[data-format="${format}"]`)}.click()`);
+      await said('Could not make');
+      await evaluate(viewer, `${$('.said')}.textContent = ''`);
+    }
+    await click('.copy');
+    await said('Could not copy');
+    await click('.done');
+    await sleep(500);
+    check('failure: no file, no copy, and still editing with the marks on', (await readdir(out)).length === 0 && await evaluate(viewer, 'copies') === 1 && await marks() === 3 && await evaluate(viewer, `!${$('.tools')}.hidden`));
+    await evaluate(viewer, '(() => { const p = OffscreenCanvas.prototype; p.convertToBlob = p.real; })()');
+
+    // A reload, even in the middle of editing, never brings back what a
+    // redaction covers.
+    const reload = async () => {
+      await sleep(300);
+      await cdp.send('Page.reload', {}, viewer);
+      await waitFor(() => evaluate(viewer, `document.readyState === 'complete' && ${$('main img')}?.naturalWidth > 0`).catch(() => false), 'the viewer again');
+    };
+    await reload();
+    const again = await onShow([[104, 104], [196, 156], [96, 120], [300, 90]]);
+    check('reload: the edited picture is what comes back', again[0] === '479dea' && again[1] === '479dea' && again[2] === blue && again[3] === green, again.join(' '));
+    await open();
+    check('reload: the marks can still be changed', await marks() === 3);
+    await click('[data-tool="select"]');
+    for (const [x, y] of [[440, 60], [350, 60], [150, 130]]) {
+      await drag(x, y, x, y);
+      await press('Delete');
+    }
+    check('reload: and deleted', await marks() === 0);
+    await reload();
+    check('reload: deleted marks stay deleted', (await onShow([[104, 104]]))[0] === blue);
+
+    // The same capture open twice: a redaction in one shows in the other, and a
+    // stray click there does not undo it.
+    const { targetId: twinId } = await cdp.send('Target.createTarget', { url: await evaluate(viewer, 'location.href'), background: true });
+    const twin = await attach(twinId);
+    await waitFor(() => evaluate(twin, `${$('main img')}?.naturalWidth > 0`), 'the second tab');
+    await open();
+    await click('[data-tool="redact"]');
+    await drag(100, 100, 200, 160);
+    const there = () => evaluate(twin, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), [[104, 104]]); })()`).then(([c]) => c === '479dea');
+    const followed = await waitFor(there, 'the other tab to follow', 5000).catch(() => false);
+    check('two tabs: a redaction in one shows in the other', followed);
+    await evaluate(twin, `${$('.markup')}.click()`);
+    await waitFor(() => evaluate(twin, `!${$('.tools')}.hidden`), 'its tools');
+    await evaluate(twin, `(() => { const l = ${$('.marks')}; l.setPointerCapture = () => {}; const r = l.getBoundingClientRect(); for (const t of ['pointerdown', 'pointerup']) l.dispatchEvent(new PointerEvent(t, { clientX: r.left + 400, clientY: r.top + 200, button: 0, pointerId: 1, isPrimary: true })); })()`);
+    await sleep(300);
+    await cdp.send('Target.closeTarget', { targetId: twinId });
+    await reload();
+    check('two tabs: a stray click in the other leaves it there', (await onShow([[104, 104]]))[0] === '479dea');
+    await open();
+    await click('[data-tool="select"]');
+    await drag(150, 130, 150, 130);
+    await press('Delete');
+    await leave();
+
+    // At 100% in a window narrower than the picture, scrolled sideways.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 700, deviceScaleFactor: DPR, mobile: false }, viewer);
+    await waitFor(() => evaluate(viewer, 'innerWidth === 800'), 'the narrow window');
+    await click('[data-zoom="actual"]');
+    await open();
+    await evaluate(viewer, 'scrollTo(150, 0)');
+    await click('[data-tool="redact"]');
+    await drag(400, 100, 500, 160);
+    const actual = await saved('png', [[404, 104], [496, 156], [396, 120], [504, 120]]);
+    check('edit at 100%, scrolled: lands where it was drawn', actual.join() === ['479dea', '479dea', blue, blue].join(), actual.join(' '));
+    await click('.undo');
+    await leave();
+    await click('[data-zoom="fit"]');
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
+    await waitFor(() => evaluate(viewer, 'innerWidth !== 800'), 'the full window');
 
     // At 1:1 and at a fraction, a box lands where it was drawn.
     await open();
@@ -983,6 +1289,26 @@ try {
     const old = await openReceiver(link.replace(/#.*/, `#${'A'.repeat(22)}`));
     await sleep(500);
     check('share: a 22-character key from an older extension still connects', (await evaluate(old, 'document.querySelector("h1").textContent')) === 'Receiving a screenshot');
+
+    // A recipient whose computer drops off says no goodbye: its tab is killed
+    // here. The sender hears of it, and the link still works for the next one.
+    if (!LIVE && !PUBLISHED) {
+      const lost = await openReceiver(await openShare());
+      await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden'), 'a request', 20_000);
+      check('share: the tab calls the sender back for the code', (await evaluate(sender, 'document.title')) === 'Enter the code: PageSnap');
+      const at = Date.now();
+      cdp.send('Page.crash', {}, lost).catch(() => {}); // a killed tab never answers
+      const noticed = await waitFor(() => evaluate(sender, 'document.querySelector(".request").hidden && document.querySelector(".share-status").textContent'), 'the sender to notice', 60_000).catch(() => 'still asking for the code');
+      check('share: a recipient that vanishes is noticed', noticed.startsWith('They left'), `${noticed} after ${Math.round((Date.now() - at) / 1000)} s`);
+      await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
+
+      // No introduction server can be reached.
+      await evaluate(sender, `globalThis.WebSocket = class extends EventTarget { constructor() { super(); setTimeout(() => this.onclose?.(), 50); } send() {} close() {} }`);
+      await openShare();
+      const blocked = await waitFor(() => evaluate(sender, '((t) => t.startsWith("Cannot reach") && t)(document.querySelector(".share-status .text").textContent)'), 'the reason', 5000).catch(() => 'nothing said');
+      check('share: says so when no introduction server can be reached', blocked.startsWith('Cannot reach'), blocked);
+      await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
+    }
   }
 
   // Browser zoom: full resolution, and tiles of a tall page in their places.
@@ -1018,6 +1344,71 @@ try {
     const { popupSession } = await openPopup('/long', (p) => cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }, p));
     const { error } = await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'scroll', tabId: t.id }))`);
     check('scroll while pinch-zoomed: refused with the remedy', /Pinch the page back/.test(error), error);
+  }
+  {
+    const { page, popupSession } = await openPopup('/long', (p) => cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }, p));
+    await evaluate(popupSession, 'document.querySelector("[data-mode=area]").click()').catch(() => {}); // the popup closes itself
+    await sleep(700);
+    const mouse = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 }, page.session ?? page);
+    await mouse('mousePressed', 100, 100);
+    await mouse('mouseMoved', 200, 200);
+    await mouse('mouseReleased', 200, 200);
+    const error = await waitFor(async () => { const t = await extensionError(); return t !== 'PageSnap' && t; }, 'the refusal').catch(() => 'no error reported');
+    check('area while pinch-zoomed: refused with the remedy', /Pinch the page back/.test(error), error);
+  }
+
+  // Things going wrong at the worst moment, arranged inside the worker.
+  {
+    const worker = await attach((await targets()).find((t) => t.type === 'service_worker' && t.url.includes(extId)).targetId);
+    const start = (popupSession) => evaluate(popupSession, `void chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'full', tabId: t.id }))`);
+    const made = (seen) => async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#'));
+
+    // The tab closes while its picture is being encoded. A very long page, so
+    // it is also scaled down, which the viewer has to say.
+    const closing = await openPopup('/tall');
+    await evaluate(worker, `(() => { const p = OffscreenCanvas.prototype; const real = p.convertToBlob; p.convertToBlob = async function (o) { p.convertToBlob = real; const [t] = await chrome.tabs.query({ url: '${origin}/tall*' }); await chrome.tabs.remove(t.id); return real.call(this, o); }; })()`);
+    await start(closing.popupSession).catch(() => {}); // its popup goes with it
+    const target = await waitFor(made(closing.seen), 'a viewer').catch(() => null);
+    check('tab closed while saving: the picture is kept', Boolean(target), await extensionError());
+    if (target) {
+      const viewer = await attach(target.targetId);
+      const saved = await waitFor(() => evaluate(viewer, `import('/src/store.js').then(({ getShot }) => getShot(location.hash.slice(1))).then((s) => [s.scale, s.height])`), 'the shot');
+      check('tab closed while saving: its real scale is kept', Math.abs(saved[0] - saved[1] / 20000) < 0.01, saved.join(' '));
+      const meta = await waitFor(() => evaluate(viewer, 'document.querySelector(".meta p")?.textContent'), 'details');
+      check('very long page: says how far it was scaled down', /Scaled to \d+%/.test(meta) === (20000 * DPR > 32767), meta);
+    }
+
+    // Cancel on the debugging bar ends it, instead of starting the slow way.
+    const cancelling = await openPopup('/long');
+    const can = await evaluate(worker, `(() => {
+      if (typeof chrome.debugger.onDetach.dispatch !== 'function') return false;
+      const real = chrome.debugger.sendCommand;
+      chrome.debugger.sendCommand = async (target, method, params) => {
+        if (method !== 'Page.captureScreenshot') return real.call(chrome.debugger, target, method, params);
+        chrome.debugger.sendCommand = real;
+        await chrome.debugger.detach(target);
+        chrome.debugger.onDetach.dispatch(target, 'canceled_by_user');
+        throw new Error('Detached while handling command.');
+      };
+      return true;
+    })()`);
+    if (can) {
+      await start(cancelling.popupSession);
+      const title = await waitFor(async () => { const t = await extensionError(); return t !== 'PageSnap' && t; }, 'the end').catch(() => 'no error reported');
+      check('cancelled on the debugging bar: stops there', /cancelled/.test(title) && !(await made(cancelling.seen)()), title);
+    } else console.log('     cancel: this browser gives no way to stand in for the bar');
+
+    // A worker killed mid-capture leaves a percentage; the next one clears it.
+    const left = await openPopup('/long');
+    await evaluate(left.popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(async ([t]) => { await chrome.storage.session.set({ ['progress:' + t.id]: { label: 'Capturing', value: 0.4, at: Date.now() } }); await chrome.action.setBadgeText({ tabId: t.id, text: '40%' }); })`);
+    await cdp.send('Target.closeTarget', { targetId: (await targets()).find((t) => t.type === 'service_worker' && t.url.includes(extId)).targetId });
+    await waitFor(async () => !(await targets()).some((t) => t.type === 'service_worker' && t.url.includes(extId)), 'the worker to stop');
+    await evaluate(left.popupSession, `void chrome.runtime.sendMessage({ type: 'none' }).catch(() => {})`);
+    // This run's debugger holds a restarted worker until it is told to go on.
+    const back = await waitFor(async () => (await targets()).find((t) => t.type === 'service_worker' && t.url.includes(extId)), 'the worker to start again');
+    await cdp.send('Runtime.runIfWaitingForDebugger', {}, await attach(back.targetId));
+    const cleared = await waitFor(() => evaluate(left.popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(async ([t]) => !(await chrome.storage.session.get('progress:' + t.id))['progress:' + t.id] && await chrome.action.getBadgeText({ tabId: t.id }) === '')`), 'the badge to clear', 8000).catch(() => false);
+    check('worker killed mid-capture: its percentage goes away', cleared);
   }
 
   // A browser page: Full page cannot run, and the popup opened next explains a
@@ -1063,6 +1454,7 @@ try {
     const { viewer } = await capture('/long', 'visible');
     const due = await evaluate(viewer, 'chrome.alarms.get("prune").then((a) => a && (a.scheduledTime - Date.now()) / 3600000)');
     check('expiry: a deletion is scheduled within a day', due > 0 && due <= 24.01, `${due?.toFixed(2)} h`);
+    await evaluate(viewer, `import('/src/store.js').then(({ putMarks }) => putMarks(location.hash.slice(1), [{ kind: 'redact' }]))`);
     const left = await evaluate(viewer, `new Promise((resolve) => {
       indexedDB.open('pagesnap').onsuccess = ({ target: { result: db } }) => {
         const count = () => new Promise((r) => { db.transaction('shots').objectStore('shots').count().onsuccess = (e) => r(e.target.result); });
@@ -1071,11 +1463,12 @@ try {
           if (cursor) { cursor.update({ ...cursor.value, created: Date.now() - 25 * 3600000 }); return cursor.continue(); }
           await chrome.alarms.create('prune', { when: Date.now() + 100 });
           for (let i = 0; i < 100 && await count(); i++) await new Promise((r) => setTimeout(r, 100));
-          resolve(await count());
+          const marks = await new Promise((r) => { db.transaction('marks').objectStore('marks').count().onsuccess = (e) => r(e.target.result); });
+          resolve(await count() + marks);
         };
       };
     })`);
-    check('expiry: the alarm deletes old shots', left === 0, `${left} left`);
+    check('expiry: the alarm deletes old shots, and what was drawn on them', left === 0, `${left} left`);
     // The state only: writing would replace the clipboard of whoever runs this.
     check('viewer: may copy without the clipboard permission', (await evaluate(viewer, 'navigator.permissions.query({ name: "clipboard-write" }).then((p) => p.state)')) === 'granted');
   }

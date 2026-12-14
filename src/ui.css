@@ -243,7 +243,8 @@ svg.icon {
 /* Marks are drawn here, then painted into the picture itself. */
 .shot { position: relative; isolation: isolate; display: inline-block; max-width: 100%; vertical-align: top; }
 .stage.actual .shot { max-width: none; }
-.marks { position: absolute; inset: 0; pointer-events: none; text-align: left; }
+/* Always the light theme's colours: the picture does not change with it. */
+.marks { color-scheme: light; position: absolute; inset: 0; pointer-events: none; text-align: left; }
 /* Cut at the picture's edge, as the file is. No z-index: a stacking context
    here would stop a highlight from blending with the picture. */
 .sheet-of-marks { position: absolute; inset: 0; overflow: hidden; }
@@ -251,7 +252,30 @@ svg.icon {
 .marks.on[data-tool="select"] { cursor: default; }
 .marks.on[data-tool="text"] { cursor: text; }
 .marks canvas { position: absolute; pointer-events: none; }
-.marks .selected { position: absolute; outline: 2px dashed var(--hw-focus); outline-offset: 2px; box-shadow: 0 0 0 5px color-mix(in oklch, var(--hw-bg) 70%, transparent); pointer-events: none; }
+.marks .selected { position: absolute;  outline: 1px solid var(--hw-bg); box-shadow: 0 0 0 2px var(--hw-focus); pointer-events: none; }
+.marks .cropped-off { position: absolute; inset: 0; background: var(--hw-scrim); pointer-events: none; }
+.marks .selected i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px;
+  border: 2px solid var(--hw-focus);
+  border-radius: 50%;
+  background: var(--hw-bg);
+  pointer-events: auto;
+  cursor: move;
+}
+/* A 24px target on a 10px dot, 44px for a finger. At a corner it reaches
+   outwards only, so the middle of a small mark can still be dragged. */
+.marks .selected i { --reach: -9px; --out: -16px; }
+@media (pointer: coarse) { .marks .selected i { --reach: -19px; --out: -36px; } }
+.marks .selected i::after { content: ''; position: absolute; inset: var(--reach); }
+.marks .selected [data-handle="nw"]::after { inset: var(--out) 0 0 var(--out); }
+.marks .selected [data-handle="ne"]::after { inset: var(--out) var(--out) 0 0; }
+.marks .selected [data-handle="sw"]::after { inset: 0 0 var(--out) var(--out); }
+.marks .selected [data-handle="se"]::after { inset: 0 var(--out) var(--out) 0; }
+.marks .selected :is([data-handle="nw"], [data-handle="se"]) { cursor: nwse-resize; }
+.marks .selected :is([data-handle="ne"], [data-handle="sw"]) { cursor: nesw-resize; }
 .marks .typing {
   position: absolute;
   width: 16em;
@@ -269,10 +293,29 @@ svg.icon {
 /* A PDF could keep the capture under its marks as a picture of its own. */
 .print-note { display: none; }
 @media print {
-  .viewer header { display: none; }
+  .viewer header, .said { display: none; }
   .shot.unsettled > * { display: none; }
   .shot.unsettled .print-note { display: block; }
 }
+
+/* What just happened: "Copied", "Preparing the PDF…". */
+.said {
+  position: fixed;
+  z-index: var(--hw-z-dropdown);
+  bottom: var(--hw-space-24);
+  left: 50%;
+  max-width: calc(100vw - 2 * var(--hw-space-16));
+  margin: 0;
+  padding: var(--hw-space-8) var(--hw-space-16);
+  border-radius: var(--hw-radius-md);
+  background: var(--hw-ink);
+  color: var(--hw-on-ink);
+  box-shadow: var(--hw-shadow-overlay);
+  translate: -50%;
+  pointer-events: none;
+}
+/* Empty, it stays in the page so screen readers hear the next message. */
+.said:empty { padding: 0; box-shadow: none; }
 
 /* One row of tools under the bar, only while marking up. */
 .tools {
@@ -304,7 +347,7 @@ svg.icon {
 .tools .history .done { padding: 0 var(--hw-space-12); border: 1px solid var(--hw-line-strong); }
 .tools .colors { display: flex; }
 .tools .colors button { display: grid; place-items: center; width: calc(var(--hw-control-h) - 4px); height: var(--hw-control-h); padding: 0; border: 0; border-radius: var(--hw-radius-md); background: none; }
-.tools .colors button::before { content: ''; width: var(--hw-icon); height: var(--hw-icon); border-radius: 50%; background: var(--swatch); box-shadow: 0 0 0 1px var(--hw-line-strong); }
+.tools .colors button::before { content: ''; width: var(--hw-icon); height: var(--hw-icon); border-radius: 50%; background: var(--swatch); box-shadow: 0 0 0 1px var(--hw-text-muted); }
 .tools .colors button[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--hw-bg), 0 0 0 4px var(--hw-text); }
 .tools [data-color="red-9"] { --swatch: var(--hw-red-9); }
 .tools [data-color="accent-9"] { --swatch: var(--hw-accent-9); }
@@ -448,8 +491,10 @@ svg.icon {
 @media (max-width: 720px) {
   .actions { flex-wrap: wrap; }
   .tools .note { order: 1; flex-basis: 100%; }
+  .tools .kinds { flex-wrap: wrap; }
+  .tools .history { margin-left: auto; }
   .actions > button, .split > button { padding: 0 var(--hw-space-8); }
-  .actions > button span, .split .download span, .tools .kinds span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .actions > button span, .split .download span, .tools .kinds :not([data-tool="crop"], [data-tool="redact"]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 /* Window picker */
