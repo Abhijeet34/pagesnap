@@ -55,6 +55,7 @@
         <button data-tool="draw" aria-pressed="false" title="Draw"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg><span>Draw</span></button>
         <button data-tool="text" aria-pressed="false" title="Text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></svg><span>Text</span></button>
       </div>
+      <p class="note" role="status"></p>
       <div class="colors" role="group" aria-label="Colour">
         <button data-color="red-9" aria-pressed="true" aria-label="Red" title="Red"></button>
         <button data-color="accent-9" aria-pressed="false" aria-label="Blue" title="Blue"></button>
@@ -62,7 +63,6 @@
         <button data-color="amber-9" aria-pressed="false" aria-label="Amber" title="Amber"></button>
         <button data-color="gray-dark" aria-pressed="false" aria-label="Black" title="Black"></button>
       </div>
-      <p class="note" role="status"></p>
       <label class="opacity"><span>Opacity</span> <input type="range" min="10" max="100" step="5" value="100"><output>100%</output></label>
       <div class="history">
         <button class="undo" aria-label="Undo" title="Undo (⌘Z)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
@@ -73,7 +73,7 @@
     </div>
   </header>
   <main class="stage">
-    <div class="shot"><img alt=""><div class="marks" role="application" tabindex="-1" aria-label="Marks on the screenshot. Enter places one, arrows move it, Shift and arrows size it, Delete removes it."><div class="sheet-of-marks"></div><div class="selected" hidden><i></i><i></i><i></i><i></i></div></div><p class="print-note">Press Done in Edit, then print.</p></div>
+    <div class="shot"><img alt=""><div class="marks" role="application" tabindex="-1" aria-label="Marks on the screenshot. Enter places one, arrows move it, Shift and arrows size it, the square brackets turn it, Delete removes it."><div class="sheet-of-marks"></div><div class="selected" hidden><i></i><i></i><i></i><i></i><b data-handle="turn" title="Turn. Hold Shift for steps of 15 degrees"></b></div></div><p class="print-note">Press Done in Edit, then print.</p></div>
   </main>
   <p class="said" role="status"></p>
   <dialog class="sheet" aria-labelledby="share-title">

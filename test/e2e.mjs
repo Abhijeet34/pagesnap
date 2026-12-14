@@ -843,6 +843,8 @@ try {
     const at = await evaluate(viewer, `${$('.marks .selected')}.getBoundingClientRect().left - ${$('main img')}.getBoundingClientRect().left`);
     check('mark up: Select drags a mark', at > 390 && at < 405, `${at}`);
     await press('z', 4);
+    // The first lets go of the mark, the second leaves.
+    await press('Escape');
     await press('Escape');
     await waitFor(() => evaluate(viewer, `${$('.tools')}.hidden`), 'Esc to leave');
 
@@ -891,8 +893,8 @@ try {
     await open();
     await click('[data-tool="redact"]');
     await drag(100, 100, 200, 160);
-    await drag(202, 162, 260, 200);
-    check('mark up: drawing from where a mark ends starts a new one', await marks() === 2);
+    await drag(214, 174, 260, 200);
+    check('mark up: drawing from beside where a mark ends starts a new one', await marks() === 2);
     await click('.undo');
     const pull = async (handle, dx, dy) => {
       const [x, y] = await evaluate(viewer, `(() => { const a = ${$('main img')}.getBoundingClientRect(); const b = document.querySelector('.marks [data-handle="${handle}"]').getBoundingClientRect(); return [b.x + b.width / 2 - a.x, b.y + b.height / 2 - a.y]; })()`);
@@ -943,7 +945,8 @@ try {
     const small = await size();
     await click('[data-tool="select"]');
     await drag(310, 110, 310, 110);
-    await pull('se', small[0], small[1]);
+    const frame = await evaluate(viewer, `(({ width, height }) => [width, height])(${$('.marks .selected')}.getBoundingClientRect())`);
+    await pull('se', ...frame);
     const large = await size();
     check('mark up: text grows in proportion', Math.abs(large[0] / small[0] - 2) < 0.1 && Math.abs(large[1] / small[1] - 2) < 0.1, `${small} to ${large}`);
     while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
@@ -955,6 +958,127 @@ try {
     const wide = await evaluate(viewer, `${$('.marks .selected')}.getBoundingClientRect().width`);
     check('mark up: a drawing is sized as a whole', wide > 195 && wide < 225, `${wide}`);
     while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo');
+
+    // With the tool still on: what was just drawn is moved, sized, turned and
+    // deleted without going to Select or Undo.
+    const shape = () => evaluate(viewer, `(() => { const a = ${$('main img')}.getBoundingClientRect(); const r = ${$('.marks .selected')}.getBoundingClientRect(); return [r.left - a.left, r.top - a.top, r.width, r.height].map(Math.round); })()`);
+    const picked = () => evaluate(viewer, `!${$('.marks .selected')}.hidden`);
+    const isNear = (a, b, by = 2) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= by);
+    const clean = async () => { while (await evaluate(viewer, `!${$('.undo')}.disabled`)) await click('.undo'); };
+    for (const [tool, grip] of [['redact', [350, 130]], ['highlight', [350, 130]], ['box', [350, 100]]]) {
+      await click(`[data-tool="${tool}"]`);
+      await drag(300, 100, 400, 160);
+      await drag(...grip, grip[0] + 50, grip[1] + 40);
+      const went = await shape();
+      await pull('se', 40, 30);
+      const sized = await shape();
+      check(`mark up: ${tool} is moved and sized as soon as it is drawn`, await marks() === 1 && isNear(went, [350, 140, 100, 60]) && isNear(sized, [350, 140, 140, 90]), `${went} then ${sized}`);
+      await drag(700, 300, 700, 300);
+      const dropped = await picked();
+      await drag(grip[0] + 50, grip[1] + 40, grip[0] + 50, grip[1] + 40);
+      check(`mark up: a click picks a ${tool} again with its own tool on`, !dropped && await picked());
+      await press('Delete');
+      check(`mark up: Delete takes a picked ${tool} out`, await marks() === 0);
+      await clean();
+    }
+    await click('[data-tool="box"]');
+    await drag(300, 100, 500, 240);
+    await drag(350, 150, 420, 200);
+    check('mark up: a box can be drawn inside another', await marks() === 2);
+    await clean();
+    await click('[data-tool="arrow"]');
+    await drag(300, 100, 400, 100);
+    await pull('to', 0, 60);
+    await drag(350, 130, 350, 180);
+    check('mark up: an arrow is pointed elsewhere and moved as soon as it is drawn', await marks() === 1 && isNear(await shape(), [300, 150, 100, 60], 4), `${await shape()}`);
+    await clean();
+
+    await click('[data-tool="draw"]');
+    await drag(300, 100, 400, 140);
+    await drag(350, 120, 380, 180);
+    check('mark up: a stroke can start on the last one', await marks() === 2);
+    await click('.remove');
+    check('mark up: the bin takes out the stroke just drawn', await marks() === 1);
+    await drag(350, 120, 350, 120);
+    const byClick = await picked();
+    await drag(350, 120, 400, 150);
+    check('mark up: a clicked stroke is picked and moves', byClick && await marks() === 1 && isNear(await shape(), [350, 130, 100, 40], 3), `${await shape()}`);
+    await clean();
+
+    // Turning: a quarter turn from above to the right, in the file too.
+    const bow = async (dx, dy) => pull('turn', dx, dy);
+    await click('[data-tool="highlight"]');
+    await drag(300, 100, 400, 140);
+    const dot = await evaluate(viewer, `(() => { const a = ${$('main img')}.getBoundingClientRect(); const b = ${$('[data-handle="turn"]')}.getBoundingClientRect(); return [b.x + b.width / 2 - a.x, b.y + b.height / 2 - a.y]; })()`);
+    const arm = 120 - dot[1];
+    await bow(arm, arm);
+    check('mark up: the dot turns a mark', isNear(await shape(), [330, 70, 40, 100]), `${await shape()}`);
+    const quarter = await saved('png', [[350, 75], [350, 165], [305, 120], [395, 120]]);
+    check('mark up: the file has it turned', quarter[0] !== before[0] && near(quarter[2], (await saved('png', [[450, 120]]))[0]) && quarter[0] !== quarter[2] && near(quarter[2], quarter[3]), quarter.join(' '));
+    await pull('se', 0, 50);
+    const longer = await shape();
+    check('mark up: a turned mark is sized along its own sides', isNear([longer[1], longer[3]], [70, 150], 3) && isNear([longer[0], longer[2]], [330, 40], 3), `${longer}`);
+    await click('.undo');
+    check('mark up: Undo keeps the mark picked', await picked() && isNear(await shape(), [330, 70, 40, 100]));
+    await clean();
+    await click('[data-tool="redact"]');
+    await drag(300, 100, 400, 160);
+    check('redact: stays level', await evaluate(viewer, `${$('[data-handle="turn"]')}.hidden`));
+    await clean();
+
+    const word = () => evaluate(viewer, `${$('.marks .typing')}?.value`);
+    const twice = async (x, y) => {
+      const at = await evaluate(viewer, '(({ left, top }) => ({ left, top }))(document.querySelector("main img").getBoundingClientRect())');
+      for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: at.left + x, y: at.top + y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount }, viewer);
+    };
+    await click('[data-tool="text"]');
+    await drag(300, 100, 300, 100);
+    await cdp.send('Input.insertText', { text: 'Look' }, viewer);
+    await press('Enter');
+    const short = await shape();
+    await drag(310, 110, 360, 140);
+    check('mark up: text is moved as soon as it is typed', await marks() === 1 && isNear(await shape(), [350, 130, short[2], short[3]]), `${await shape()}`);
+    await twice(360, 140);
+    const reopened = await word();
+    await cdp.send('Input.insertText', { text: 'Look over here' }, viewer);
+    await press('Enter');
+    check('mark up: a double-click changes text in place', reopened === 'Look' && await marks() === 1 && (await shape())[2] > short[2] * 1.5, `${reopened}, ${await shape()}`);
+    await twice(360, 140);
+    await evaluate(viewer, `${$('.marks .typing')}.value = ''`);
+    await press('Enter');
+    check('mark up: text emptied is gone', await marks() === 0);
+    await clean();
+
+    // The picture stays put whatever is picked, at every width of the window.
+    for (const width of [1280, 1000, 760, 480, 320]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: DPR, mobile: false }, viewer);
+      await sleep(200);
+      const tops = [];
+      for (const tool of ['select', 'crop', 'redact', 'highlight', 'arrow', 'box', 'draw', 'text']) {
+        await click(`[data-tool="${tool}"]`);
+        tops.push(await top());
+        if (tool === 'select' || tool === 'text') continue;
+        await drag(60, 60, 140, 120);
+        tops.push(await top());
+        await click('.undo');
+      }
+      check(`mark up: the bar keeps its height, ${width} wide`, new Set(tops).size === 1, [...new Set(tops)].join());
+    }
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
+    await sleep(200);
+
+    // Done is not final: a click on a mark opens it again, picked.
+    await click('[data-tool="box"]');
+    await drag(300, 100, 500, 240);
+    await leave();
+    await drag(400, 100, 400, 100);
+    await waitFor(() => evaluate(viewer, `!${$('.tools')}.hidden`), 'the tools again');
+    check('mark up: after Done, a click on a mark picks it', await picked() && isNear(await shape(), [300, 100, 200, 140]));
+    await press('Delete');
+    check('mark up: and Delete takes it out', await marks() === 0);
+    await leave();
+    check('mark up: the finished picture has it gone', (await onShow(all)).join() === before.join());
+    await open();
 
     // Crop: what is outside is in no copy, and what is inside stays in place.
     const file = async (format) => {
