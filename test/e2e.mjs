@@ -1449,6 +1449,17 @@ try {
       check('share: a recipient that vanishes is noticed', noticed.startsWith('They left'), `${noticed} after ${Math.round((Date.now() - at) / 1000)} s`);
       await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
 
+      // Someone whose network allows no direct connection: their side never
+      // takes the answer. Both ends have to hear of it.
+      const walled = await attach((await cdp.send('Target.createTarget', { url: 'about:blank' })).targetId);
+      await cdp.send('Page.enable', {}, walled);
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: 'RTCPeerConnection.prototype.setRemoteDescription = async () => {};' }, walled);
+      await cdp.send('Page.navigate', { url: await openShare() }, walled);
+      const told = await waitFor(() => evaluate(sender, '(t => t.startsWith("Someone opened the link, but") && t)(document.querySelector(".share-status .text").textContent)'), 'the sender to hear', 45_000).catch(() => 'still waiting');
+      const stuck = await waitFor(() => evaluate(walled, '(t => t.startsWith("Couldn") && t)(document.querySelector(".status").textContent)'), 'the recipient to hear', 45_000).catch(() => 'still connecting');
+      check('share: with no direct connection, both sides are told', told.startsWith('Someone') && stuck.startsWith('Couldn'), `${told} / ${stuck}`);
+      await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
+
       // No introduction server can be reached.
       await evaluate(sender, `globalThis.WebSocket = class extends EventTarget { constructor() { super(); setTimeout(() => this.onclose?.(), 50); } send() {} close() {} }`);
       await openShare();

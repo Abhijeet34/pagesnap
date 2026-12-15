@@ -31,11 +31,14 @@ The check that no one sits between you rests on the connection's certificates, w
 ## The receiver page
 
 The receiver page is `share/` in this repository, a static page with no third-party code, a strict content security policy and no referrer.
-Its security policy lets it connect to the two trackers named in `share/p2p.js` and nowhere else.
+Its security policy lets it connect to the three trackers named in `share/p2p.js` and nowhere else.
 It is published at `https://abhijeet34.github.io/pagesnap/` by `.github/workflows/pages.yml`, which deploys only `share/` whenever a push to `main` changes it.
 Whoever controls that repository controls the page recipients run, so the account needs two-factor authentication.
 
 ## Known limits
 
+Any one of the three trackers is enough, as long as both browsers reach the same one.
+Ad blockers and DNS filters often block such servers; when all three are out of reach, both ends say so.
+
 What it cannot hide: the trackers and STUN servers see both IP addresses, the time, and roughly how big the transfer is.
-A small share of networks block direct connections; without a relay server those transfers fail, and the receiver page says so.
+A small share of networks block direct connections; without a relay server those transfers fail, and both ends say so after about 20 seconds, so you can send the image another way.

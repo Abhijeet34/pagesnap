@@ -2,15 +2,15 @@
 
 A Chromium screenshot extension that captures whole pages and shares them peer to peer, never uploaded.
 
-Most screenshot tools stop at what is on screen, and sharing one means uploading it.
-PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, and Share sends it to one person's browser.
-Full page uses the browser's debugging permission and shows its "started debugging" bar.
+A screenshot often holds something its recipient should not see, and sharing one usually means uploading it.
+PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, erases what you redact from every copy, and uploads nothing.
+Share sends it to one person's browser.
 [Limits](#limits) says what it cannot capture or hide.
 
 ![PageSnap's share dialog over a captured page of sample invoices, with a one-time link and the 4-digit code the recipient read out](docs/images/share-request.png)
 
+- **Redactions erase pixels**, never blur them, in every copy, download and share.
 - **The whole page in one image**, fixed header shown once.
-- **Redact and mark up** before sharing: redactions erase pixels.
 - **Full resolution**, PNG, JPG or PDF, up to the browser's 32,767-pixel height limit.
 - **Nothing is uploaded**: an encrypted browser-to-browser link; peer-finding servers see both IP addresses, the time and roughly the size.
 - **A code to catch an impostor**: nothing is sent until you type your recipient's 4 digits.
@@ -80,13 +80,16 @@ every group passed in 98 s
 - Full page shows the browser's "started debugging this browser" bar for a moment; the scrolling capture avoids it.
 - Pages taller than 32,767 pixels are scaled down to fit the browser's limit, and the viewer says so.
 - Sharing hides the image, not the connection: the public peer-finding servers that introduce the two browsers see both IP addresses, the time and roughly the size.
-- A small share of networks block direct connections; there is no relay, so those shares fail and the recipient's page says so.
+- A small share of networks block direct connections; there is no relay, so those shares fail and both of you are told.
+- Ad blockers and DNS filters can block the peer-finding servers; one of the three reached by both browsers is enough.
 - Window or screen on macOS needs the browser allowed under Screen Recording in System Settings.
 
 ## Documentation
 
 - [What each capture mode does, and every case where capture falls short](docs/explanation/capture.md)
 - [What a share link guarantees, what it cannot hide, and the page the recipient opens](docs/explanation/sharing.md)
+- [What PageSnap stores, sends and never collects](docs/explanation/privacy.md)
+- [Publish it on the Chrome Web Store](docs/how-to/publish.md)
 - [Run the headless, headed and live-share tests before sending a change](docs/how-to/develop.md)
 
 ## Contributing, security and support
