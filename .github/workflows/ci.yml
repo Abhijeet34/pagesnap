@@ -1,11 +1,12 @@
-# Runs the end-to-end test on every pull request and on main, at both pixel
-# ratios npm test covers, against the Google Chrome the runner image ships.
+# Runs the end-to-end test on every pull request, at both pixel ratios npm test
+# covers, against the Google Chrome the runner image ships. Not again on main:
+# the ruleset merges only a branch that is up to date, so main holds exactly the
+# tree that was tested here. Run it there by hand when in doubt.
 name: Test
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,12 +30,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its parents, for the comparison below.
+          fetch-depth: 2
+      # The required checks must report on every pull request, so a change to
+      # documents alone skips the steps, not the job.
+      - id: scope
+        name: Does this change anything the test covers
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            covered=$(grep -vE '^(docs/.*|[^/]+\.md|LICENSE|\.github/(brand|ISSUE_TEMPLATE)/.*|\.github/[^/]+\.md)$' <<<"$files" || true)
+            # An empty list is a comparison that went wrong, so it runs.
+            if [ -n "$files" ] && [ -z "$covered" ]; then run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "::notice::Only documents changed, so the end-to-end test did not run."
       # The test uses the global WebSocket, on by default from Node 22.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: 24
       - run: google-chrome --version
-      - run: node test/e2e.mjs
+        if: steps.scope.outputs.run == 'true'
+      - run: node test/run.mjs
+        if: steps.scope.outputs.run == 'true'
         env:
           BROWSER: /usr/bin/google-chrome
           PAGESNAP_DPR: ${{ matrix.dpr }}
