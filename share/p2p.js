@@ -4,9 +4,9 @@
 //
 // The link carries a 256-bit secret in its #fragment, which browsers never
 // send to a server. Everything is derived from it with HKDF:
-// - the room id announced to public WebTorrent trackers, which only relay
-//   connection setup between the two browsers;
-// - a key that encrypts that setup (SDP), so a tracker can neither read nor
+// - the room id used at a public WebTorrent tracker and at Nostr relays, which
+//   only pass connection setup between the two browsers;
+// - a key that encrypts that setup (SDP), so a server can neither read nor
 //   alter it, and so cannot put itself between the peers;
 // - a key that encrypts the image itself, on top of WebRTC's own DTLS.
 // Only symmetric cryptography guards the image, so recording a transfer now to
@@ -21,7 +21,13 @@
 
 // The content security policies in share/index.html and manifest.json allow
 // these hosts and no others, so a change here is a change there too.
-const TRACKERS = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev', 'wss://open.ftorrent.com'];
+// All of them are tried at once and any one is enough. DNS filters block many
+// trackers, so most are relays, which belong to no file sharing.
+const TRACKERS = ['wss://tracker.openwebtorrent.com'];
+const RELAYS = ['wss://relay.snort.social', 'wss://relay.primal.net', 'wss://relay.nostr.net'];
+const SERVERS = [...TRACKERS, ...RELAYS];
+// Nostr's range for events that relays pass on and are not expected to store.
+const EVENT_KIND = 21077;
 const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 const SECRET_BYTES = 32;
 // In base64url. Extensions from before the 256-bit key still make 22-character
@@ -138,60 +144,132 @@ function gathered(pc) {
   });
 }
 
-// One room on several trackers; messages are deduplicated by the caller.
+// Relays take only events signed as BIP 340 says, on a curve WebCrypto lacks.
+// The signature guards nothing here: what it covers is sealed with the link's
+// key, and the recipient of an event never looks at it. So the key is short and
+// doubles as the nonce, which gives it away to anyone who cares to work it out,
+// and one multiplication per share is all the curve arithmetic there is.
+const P = 2n ** 256n - 2n ** 32n - 977n;
+const ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const G = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n];
+const mod = (a, m = P) => ((a % m) + m) % m;
+const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+const hex256 = (n) => n.toString(16).padStart(64, '0');
+const fromHex = (text) => Uint8Array.from(text.match(/../g), (b) => parseInt(b, 16));
+
+function inverse(a) {
+  let [r, next, x, y] = [P, mod(a), 0n, 1n];
+  while (next) {
+    const q = r / next;
+    [r, next, x, y] = [next, r - q * next, y, x - q * y];
+  }
+  return mod(x);
+}
+
+function addPoints([ax, ay], [bx, by]) {
+  const slope = ax === bx ? 3n * ax * ax * inverse(2n * ay) : (by - ay) * inverse(bx - ax);
+  const x = mod(slope * slope - ax - bx);
+  return [x, mod(slope * (ax - x) - ay)];
+}
+
+function throwawayKey() {
+  const key = crypto.getRandomValues(new BigUint64Array(1))[0] | (1n << 63n);
+  let point = G;
+  for (const bit of key.toString(2).slice(1)) {
+    point = addPoints(point, point);
+    if (bit === '1') point = addPoints(point, G);
+  }
+  return { key: point[1] % 2n ? ORDER - key : key, pubkey: hex256(point[0]) };
+}
+
+async function signedEvent({ key, pubkey }, room, content) {
+  const event = { pubkey, created_at: Math.floor(Date.now() / 1000), kind: EVENT_KIND, tags: [['x', room]], content };
+  event.id = hex(await sha256(enc.encode(JSON.stringify([0, pubkey, event.created_at, event.kind, event.tags, content]))));
+  const tag = hex(await sha256(enc.encode('BIP0340/challenge')));
+  const challenge = BigInt(`0x${hex(await sha256(fromHex(tag + tag + pubkey + pubkey + event.id)))}`);
+  event.sig = pubkey + hex256(mod(key + challenge * key, ORDER));
+  return event;
+}
+
+// One room on several servers; messages are deduplicated by the caller.
 class Signal {
-  // `onReach` hears false once no tracker could be reached, and true if one is
+  // `onReach` hears false once no server could be reached, and true if one is
   // after that.
   constructor(room, onMessage, onReach = () => {}) {
     this.room = room;
+    this.roomTag = hex(Uint8Array.from(room, (c) => c.charCodeAt(0)));
     this.peerId = randomId();
+    this.signer = throwawayKey();
     this.sockets = [];
     this.closed = false;
     this.failed = new Set();
     this.reached = null;
     this.onReach = onReach;
-    for (const url of TRACKERS) this.connect(url, onMessage, 0);
+    for (const url of SERVERS) this.connect(url, onMessage, 0);
   }
 
   connect(url, onMessage, drops) {
     const ws = new WebSocket(url);
     ws.onmessage = ({ data }) => {
       let msg;
-      try { msg = JSON.parse(data); } catch { return; }
+      try {
+        msg = JSON.parse(data);
+        if (RELAYS.includes(url)) {
+          if (msg[0] !== 'EVENT') return;
+          msg = JSON.parse(new TextDecoder().decode(fromBase64Url(msg[2].content)));
+        }
+      } catch {
+        return;
+      }
       if (msg?.info_hash === this.room && msg.peer_id !== this.peerId) onMessage(msg);
     };
     ws.onopen = () => {
       drops = 0;
       if (this.reached === false) this.onReach(true);
       this.reached = true;
-      this.pending?.forEach((m) => ws.send(JSON.stringify(m)));
+      if (RELAYS.includes(url)) ws.send(JSON.stringify(['REQ', 'room', { kinds: [EVENT_KIND], '#x': [this.roomTag] }]));
+      if (this.pending) this.pass(ws, url, this.pending);
     };
     // Reconnects while the share is live, waiting longer after each failure.
     ws.onclose = () => {
-      this.sockets = this.sockets.filter((s) => s !== ws);
+      this.sockets = this.sockets.filter((s) => s.ws !== ws);
       if (this.closed) return;
       this.failed.add(url);
-      if (this.reached === null && this.failed.size === TRACKERS.length) {
+      if (this.reached === null && this.failed.size === SERVERS.length) {
         this.reached = false;
         this.onReach(false);
       }
       const delay = RECONNECT_MS[Math.min(drops, RECONNECT_MS.length - 1)];
       setTimeout(() => !this.closed && this.connect(url, onMessage, drops + 1), delay);
     };
-    this.sockets.push(ws);
+    this.sockets.push({ ws, url });
+  }
+
+  // A tracker wants the whole announcement. A relay needs none, and hands an
+  // offer or an answer to everyone in the room, so one copy is enough.
+  async pass(ws, url, full) {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!RELAYS.includes(url)) return ws.send(JSON.stringify(full));
+    const { info_hash, peer_id, to_peer_id, offer_id, answer, offers } = full;
+    if (!answer && !offers.length) return;
+    // In base64url, because the ids are binary and relays differ in how they
+    // escape such characters when they check an event's hash.
+    const content = toBase64Url(enc.encode(JSON.stringify({ info_hash, peer_id, ...(answer ? { to_peer_id, offer_id, answer } : offers[0]) })));
+    const event = await signedEvent(this.signer, this.roomTag, content);
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(['EVENT', event]));
   }
 
   send(msg) {
     const full = { action: 'announce', info_hash: this.room, peer_id: this.peerId, uploaded: 0, downloaded: 0, ...msg };
     // Remembered so sockets that open later announce too.
-    if (!msg.answer) this.pending = [full];
-    for (const ws of this.sockets) if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(full));
+    if (!msg.answer) this.pending = full;
+    for (const { ws, url } of this.sockets) this.pass(ws, url, full);
   }
 
   close() {
     this.closed = true;
-    for (const ws of this.sockets) {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'announce', info_hash: this.room, peer_id: this.peerId, event: 'stopped', uploaded: 0, downloaded: 0, left: 0, numwant: 0 }));
+    for (const { ws, url } of this.sockets) {
+      if (ws.readyState === WebSocket.OPEN && TRACKERS.includes(url)) ws.send(JSON.stringify({ action: 'announce', info_hash: this.room, peer_id: this.peerId, event: 'stopped', uploaded: 0, downloaded: 0, left: 0, numwant: 0 }));
       ws.close();
     }
   }
@@ -245,7 +323,7 @@ export async function share({ blob, secret, onState }) {
 
   const signal = new Signal(keys.room, async (msg) => {
     if (!msg.offer || finished || peers.size + opening >= MAX_PEERS || typeof msg.offer_id !== 'string' || seen.has(msg.offer_id)) return;
-    // Marked before the await: each tracker relays the same offer.
+    // Marked before the await: each server passes on the same offer.
     seen.add(msg.offer_id);
     opening++;
     let sdp;
@@ -533,7 +611,7 @@ export async function receive({ secret, onState }) {
 
   onState({ state: 'connecting' });
   // A fresh offer every few seconds covers a sender who opens the share a
-  // moment after the link was sent, and offers lost on a busy tracker.
+  // moment after the link was sent, and offers lost on a busy server.
   const retry = setInterval(() => { if (!pc) offer().catch(() => {}); }, 5000); // best effort: the next tick tries again
   const expiry = setTimeout(() => {
     if (!pc) finish(signal.reached ? 'No one is sharing on this link. It may have expired, or the sender closed it.' : 'The servers that introduce the two browsers cannot be reached. An ad blocker, DNS filter or this network may be blocking them; change that, then open the link again.');

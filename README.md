@@ -81,7 +81,7 @@ every group passed in 98 s
 - Pages taller than 32,767 pixels are scaled down to fit the browser's limit, and the viewer says so.
 - Sharing hides the image, not the connection: the public peer-finding servers that introduce the two browsers see both IP addresses, the time and roughly the size.
 - A small share of networks block direct connections; there is no relay, so those shares fail and both of you are told.
-- Ad blockers and DNS filters can block the peer-finding servers; one of the three reached by both browsers is enough.
+- Ad blockers and DNS filters can block the peer-finding servers; one of the four reached by both browsers is enough.
 - Window or screen on macOS needs the browser allowed under Screen Recording in System Settings.
 
 ## Documentation

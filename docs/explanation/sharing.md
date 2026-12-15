@@ -7,7 +7,7 @@ Share makes a one-time link, like `https://<receiver page>/#<43 characters>`.
 The image goes straight from your open viewer tab to the person who opens it, over an encrypted WebRTC connection; nothing is uploaded or stored anywhere.
 
 - The 256-bit key sits after `#`, which browsers never send to a server. The receiver page removes it from the address bar as it loads; the browser's history still records the visit, which is harmless once the link has been used, stopped or expired.
-- Public WebTorrent trackers introduce the two browsers. What passes through them is encrypted and authenticated with the key, so a tracker can neither read it nor put itself in the middle.
+- A public WebTorrent tracker and three public Nostr relays introduce the two browsers. What passes through them is encrypted and authenticated with the key, so none of them can read it or put itself in the middle.
 - The image is encrypted with AES-256-GCM under that key as well, on top of WebRTC's DTLS.
 - The recipient's screen shows a 4-digit code, mixed from both connection fingerprints and a nonce from each side, with the recipient's committed before the sender's is revealed. You type it in. Someone else holding the link who sits between you therefore passes only by a 1-in-10,000 chance per try, and each try shows you a request.
 - Nothing is sent until you type the recipient's code. A forwarded link gets you a request you can decline; several recipients queue and are shown one at a time.
@@ -31,15 +31,19 @@ The check that no one sits between you rests on the connection's certificates, w
 ## The receiver page
 
 The receiver page is `share/` in this repository, a static page with no third-party code, a strict content security policy and no referrer.
-Its security policy lets it connect to the three trackers named in `share/p2p.js` and nowhere else.
+Its security policy lets it connect to the four servers named in `share/p2p.js` and nowhere else.
 It is published at `https://abhijeet34.github.io/pagesnap/` by `.github/workflows/pages.yml`, which deploys only `share/` whenever a push to `main` changes it.
 Whoever controls that repository controls the page recipients run, so the account needs two-factor authentication.
 
 ## Known limits
 
-Any one of the three trackers is enough, as long as both browsers reach the same one.
-With all three reachable, two browsers met within 2.2 seconds in 28 of 28 tries on 2026-12-15; where a DNS filter left only `tracker.openwebtorrent.com`, it took 7 seconds at the median and up to 28, and 2 of 56 tries failed.
-Ad blockers and DNS filters often block such servers; when all three are out of reach, both ends say so.
+The two browsers try all four servers at once, and any one that both reach is enough.
+On 2026-12-16 each of the three relays alone introduced two browsers in 30 of 30 tries, at a median of 1.1 to 1.8 seconds.
+Relays are there because DNS filters block many trackers, and the tracker that is left can stall: alone, it failed 2 of 56 tries the day before.
+When all four are out of reach, both ends say so.
 
-What it cannot hide: the trackers and STUN servers see both IP addresses, the time, and roughly how big the transfer is.
-A small share of networks block direct connections; without a relay server those transfers fail, and both ends say so after about 20 seconds, so you can send the image another way.
+A relay takes only signed messages, so each share signs its own with a throwaway key.
+That signature protects nothing, and the key can be worked out from it; what protects the messages is the key in the link.
+
+What it cannot hide: the tracker, relays and STUN servers see both IP addresses, the time, and roughly how big the transfer is.
+A small share of networks block direct connections; with no server to pass the image through, those transfers fail, and both ends say so after about 20 seconds, so you can send the image another way.
