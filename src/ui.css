@@ -143,6 +143,10 @@ svg.icon {
 .meta { min-width: 0; flex: 1 1 240px; }
 .meta h1 { margin: 0; font-size: var(--hw-text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta p { display: flex; flex-wrap: wrap; gap: 0 var(--hw-space-12); margin: 0; color: var(--hw-text-muted); font-size: var(--hw-text-xs); font-variant-numeric: tabular-nums; }
+/* While editing, what to do next takes the place of what the file is: one line,
+   so the bar keeps its height and the picture stays put. */
+.meta .note { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta:has(.note:not([hidden])) .detail { display: none; }
 
 .actions { display: flex; gap: var(--hw-space-4); align-items: center; }
 
@@ -239,6 +243,7 @@ svg.icon {
 }
 
 .stage.actual img { max-width: none; cursor: zoom-out; }
+.stage.same img { cursor: default; }
 
 /* Marks are drawn here, then painted into the picture itself. */
 .shot { position: relative; isolation: isolate; display: inline-block; max-width: 100%; vertical-align: top; }
@@ -369,8 +374,6 @@ svg.icon {
 .tools .opacity { display: flex; gap: var(--hw-space-8); align-items: center; }
 .tools .opacity input { width: 96px; height: var(--hw-control-h); margin: 0; accent-color: var(--hw-ink); }
 .tools .opacity output { min-width: 4ch; font-variant-numeric: tabular-nums; }
-/* Two lines fit, so a longer hint does not move the picture mid-drag. */
-.tools .note { flex: 1 1 200px; display: grid; align-content: center; min-height: var(--hw-control-h); margin: 0; color: var(--hw-text-muted); font-size: var(--hw-text-xs); line-height: 1.3; }
 .actions > button[aria-pressed="true"] { background: var(--hw-fill-hover); box-shadow: inset 0 0 0 1px var(--hw-line-strong); }
 
 .empty { margin-top: 20vh; color: var(--hw-text-muted); }
@@ -388,21 +391,7 @@ svg.icon {
 }
 
 .sheet::backdrop { background: var(--hw-scrim); }
-.sheet-head { display: flex; justify-content: space-between; align-items: center; margin: -4px -8px var(--hw-space-4) 0; }
-
-.sheet .close {
-  display: inline-grid;
-  place-items: center;
-  width: var(--hw-control-h);
-  height: var(--hw-control-h);
-  border: 0;
-  border-radius: var(--hw-radius-md);
-  background: none;
-  color: var(--hw-text-muted);
-}
-
-.sheet .close:hover { background: var(--hw-fill-hover); color: var(--hw-text); }
-.sheet h2 { margin: 0; font-size: var(--hw-text-lg); font-weight: 600; text-wrap: balance; }
+.sheet h2 { margin: 0 0 var(--hw-space-4); font-size: var(--hw-text-lg); font-weight: 600; text-wrap: balance; }
 .sheet .hint { margin: 0 0 var(--hw-space-16); color: var(--hw-text-muted); }
 
 .link-row {
@@ -471,12 +460,10 @@ svg.icon {
 }
 
 .code:focus-visible { outline: 2px solid var(--hw-focus); outline-offset: 2px; }
-.code-hint { margin: 0 0 var(--hw-space-12); color: var(--hw-danger); }
+.code-hint { margin: 0; color: var(--hw-danger); }
 .code-hint:empty { display: none; }
 
-.request-actions { display: flex; gap: var(--hw-space-8); justify-content: flex-end; }
-
-.request-actions .decline, .sheet .stop {
+.sheet .decline, .sheet .stop {
   height: var(--hw-control-h);
   padding: 0 var(--hw-space-12);
   border: 1px solid var(--hw-line-strong);
@@ -484,9 +471,10 @@ svg.icon {
   background: none;
 }
 
-.sheet .stop { border-color: transparent; color: var(--hw-danger); padding-left: 0; }
+.sheet .decline:hover { background: var(--hw-fill-hover); }
+.sheet .stop { margin-right: auto; border-color: transparent; color: var(--hw-danger); padding-left: 0; }
 .sheet .stop:hover { text-decoration: underline; }
-.sheet .stop.finish { padding-left: var(--hw-space-12); border-color: var(--hw-line-strong); color: var(--hw-text); }
+.sheet .stop.finish { margin: 0 0 0 auto; padding-left: var(--hw-space-12); border-color: var(--hw-line-strong); color: var(--hw-text); }
 .sheet .stop.finish:hover { text-decoration: none; background: var(--hw-fill-hover); }
 .sheet button:disabled { opacity: 0.45; }
 /* One primary action at a time: Send while a code is asked for, Done at the end. */
@@ -498,15 +486,21 @@ svg.icon {
 .sheet .bar.sending { margin-top: var(--hw-space-16); }
 .sent { display: flex; gap: var(--hw-space-8); align-items: center; margin: var(--hw-space-16) 0 0; }
 .sent svg { color: var(--hw-ink); }
-.sheet-foot { display: flex; justify-content: space-between; margin-top: var(--hw-space-24); }
+.sheet-foot { display: flex; gap: var(--hw-space-8); margin-top: var(--hw-space-24); }
+.sheet:has(.request[hidden]) :is(.decline, .send) { display: none; }
 
-/* Too narrow for the labels: icons only, with the words left for screen readers. */
+/* Too narrow for the labels: icons only, with the words left for screen readers.
+   The tools lose theirs first, which keeps them and their settings on one row. */
+@media (max-width: 1200px) {
+  .tools .kinds :not([data-tool="crop"], [data-tool="redact"]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (max-width: 720px) {
-  .actions { flex-wrap: wrap; }
-  .tools .note { order: 1; flex-basis: 100%; }
-  .tools .kinds { flex-wrap: wrap; }
+  .actions, .tools .kinds { flex-wrap: wrap; }
   .actions > button, .split > button { padding: 0 var(--hw-space-8); }
-  .actions > button span, .split .download span, .tools .kinds :not([data-tool="crop"], [data-tool="redact"]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .actions > button span, .split .download span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 480px) {
+  .tools .kinds button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 /* Window picker */

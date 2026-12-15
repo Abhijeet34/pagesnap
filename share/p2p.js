@@ -21,7 +21,7 @@
 
 // The content security policies in share/index.html and manifest.json allow
 // these hosts and no others, so a change here is a change there too.
-const TRACKERS = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev'];
+const TRACKERS = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev', 'wss://open.ftorrent.com'];
 const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 const SECRET_BYTES = 32;
 // In base64url. Extensions from before the 256-bit key still make 22-character
@@ -231,6 +231,9 @@ export async function share({ blob, secret, onState }) {
   // Offers being opened count against MAX_PEERS too, or a burst of replays
   // would all pass the check before any of them is added.
   let opening = 0;
+  // Recipients whose connection opened. Each sends an offer every few seconds
+  // until one is answered, so a spare that times out says nothing about them.
+  const met = new Set();
 
   const drop = (pc) => {
     peers.delete(pc);
@@ -259,9 +262,15 @@ export async function share({ blob, secret, onState }) {
     let opened = false;
     pc.ondatachannel = ({ channel }) => {
       opened = true;
+      met.add(msg.peer_id);
       serve(pc, channel);
     };
-    setTimeout(() => { if (!opened) drop(pc); }, CONNECT_MS);
+    setTimeout(() => {
+      if (opened) return;
+      drop(pc);
+      // The recipient's page tells them; without this the sender waits on.
+      if (!finished && !active && !met.has(msg.peer_id)) onState({ state: 'waiting', note: 'Someone opened the link, but no direct connection could be made. Download the image and send it another way, or ask them to try another network.' });
+    }, CONNECT_MS);
     try {
       await pc.setRemoteDescription({ type: 'offer', sdp });
       await pc.setLocalDescription(await pc.createAnswer());
@@ -272,7 +281,7 @@ export async function share({ blob, secret, onState }) {
       drop(pc); // a well-sealed but unusable offer from someone holding the link
     }
   }, (reached) => {
-    if (!finished && !active) onState({ state: 'waiting', note: reached ? '' : 'Cannot reach the servers that introduce the two browsers. Still trying; check this network.' });
+    if (!finished && !active) onState({ state: 'waiting', note: reached ? '' : 'Cannot reach the servers that introduce the two browsers. Still trying. An ad blocker, DNS filter or this network may be blocking them.' });
   });
 
   const announce = () => signal.send({ numwant: 0, left: 0, event: 'started', offers: [] });
@@ -523,7 +532,7 @@ export async function receive({ secret, onState }) {
   // moment after the link was sent, and offers lost on a busy tracker.
   const retry = setInterval(() => { if (!pc) offer().catch(() => {}); }, 5000); // best effort: the next tick tries again
   const expiry = setTimeout(() => {
-    if (!pc) finish(signal.reached ? 'No one is sharing on this link. It may have expired, or the sender closed it.' : 'This network blocks the servers that introduce the two browsers. Try another network, then open the link again.');
+    if (!pc) finish(signal.reached ? 'No one is sharing on this link. It may have expired, or the sender closed it.' : 'The servers that introduce the two browsers cannot be reached. An ad blocker, DNS filter or this network may be blocking them; change that, then open the link again.');
   }, NOBODY_MS);
   try {
     await offer();

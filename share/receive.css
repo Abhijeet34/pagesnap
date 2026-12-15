@@ -9,6 +9,9 @@ body {
 }
 
 main { max-width: 720px; margin: 0 auto; padding: var(--hw-space-32) var(--hw-space-16); }
+/* The picture at its own size, as far as the window allows: a full page
+   squeezed into a column of text could not be read. */
+main:has(.result:not([hidden])) { width: fit-content; min-width: min(720px, 100%); max-width: none; }
 .brand { display: flex; gap: var(--hw-space-8); align-items: center; margin-bottom: var(--hw-space-24); font-weight: 600; }
 
 .card {

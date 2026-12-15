@@ -46,9 +46,9 @@ chrome.commands.onCommand.addListener((command, tab) => {
   run(command, tab?.id).catch(fail);
 });
 
-// Shots expire on time even if PageSnap is never opened again. A browser may
+// Shots expire on time even if PageCensor is never opened again. A browser may
 // drop alarms when it restarts, so a start prunes and sets the next one too.
-const prune = () => pruneShots().catch((e) => console.error('PageSnap: could not delete old screenshots', e));
+const prune = () => pruneShots().catch((e) => console.error('PageCensor: could not delete old screenshots', e));
 chrome.alarms.onAlarm.addListener(({ name }) => { if (name === PRUNE_ALARM) return prune(); });
 chrome.runtime.onStartup.addListener(prune);
 chrome.runtime.onInstalled.addListener(prune);
@@ -57,16 +57,16 @@ chrome.runtime.onInstalled.addListener(prune);
 // goes on the toolbar badge where the user can still see it.
 function fail(e) {
   const message = explain(e);
-  console.error('PageSnap:', e);
+  console.error('PageCensor:', e);
   chrome.action.setBadgeBackgroundColor({ color: '#c62828' });
   chrome.action.setBadgeText({ text: '!' });
-  chrome.action.setTitle({ title: `PageSnap: ${message}` });
+  chrome.action.setTitle({ title: `PageCensor: ${message}` });
   return message;
 }
 
 function clearError() {
   chrome.action.setBadgeText({ text: '' });
-  chrome.action.setTitle({ title: 'PageSnap' });
+  chrome.action.setTitle({ title: 'PageCensor' });
 }
 
 async function run(mode, tabId) {
@@ -100,7 +100,7 @@ chrome.storage.session.get(null).then(async (all) => {
   if (!left.length) return;
   await chrome.storage.session.remove(left);
   for (const key of left) await chrome.action.setBadgeText({ tabId: Number(key.slice(9)), text: null }).catch(() => {}); // best effort: the tab may have closed
-}).catch((e) => console.error('PageSnap: could not clear old progress', e));
+}).catch((e) => console.error('PageCensor: could not clear old progress', e));
 
 // Cancel on the browser's debugging bar. It only arrives as an event; the
 // command under way just fails, like any other.
@@ -219,7 +219,7 @@ async function grabBare(tab) {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
     view = await inPage(tab.id, () => globalThis.__pagesnap.bare());
   } catch (e) {
-    console.info('PageSnap: capturing without preparing the page', e);
+    console.info('PageCensor: capturing without preparing the page', e);
   }
   try {
     return { blob: await grabBlob(tab), view };
@@ -318,7 +318,7 @@ async function captureFull(tab) {
     if (attached) await sleep(50);
     if (cancelled.delete(tab.id)) throw new Error('Capture cancelled.');
     // The scroll capture below still gets the page.
-    console.warn('PageSnap: full-page render failed, falling back to scrolling capture', e);
+    console.warn('PageCensor: full-page render failed, falling back to scrolling capture', e);
   } finally {
     if (attached) await chrome.debugger.detach(target).catch(() => {}); // best effort: the tab may have closed
     await inPage(tab.id, () => globalThis.__pagesnap.restore()).catch(() => {}); // best effort: page.js restores itself on a timer too
@@ -368,7 +368,7 @@ async function heedsScroll(send) {
     }
     return false;
   } catch (e) {
-    console.info('PageSnap: could not tell if the page listens for scrolling, so taking it slowly', e);
+    console.info('PageCensor: could not tell if the page listens for scrolling, so taking it slowly', e);
     return true;
   }
 }

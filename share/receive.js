@@ -54,7 +54,10 @@ if (revisited && !secret) {
         bar.hidden = true;
         title.textContent = 'Screenshot received';
         status.textContent = `Code ${s.code}. Download it to keep it; closing this tab discards it.`;
-        result.querySelector('img').src = url;
+        const img = result.querySelector('img');
+        // One image pixel per screen pixel, as the sender saw it.
+        img.onload = () => { img.style.width = `${img.naturalWidth / devicePixelRatio}px`; };
+        img.src = url;
         const link = result.querySelector('.download');
         link.href = url;
         link.download = fileName({ at: Date.now(), kind: 'shared', ext: s.blob.type === 'image/jpeg' ? 'jpg' : 'png' });

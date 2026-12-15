@@ -11,7 +11,7 @@ const MODES = { full: 'Full page', scroll: 'Full page', visible: 'Visible area',
 const KINDS = { full: 'full-page', scroll: 'full-page', visible: 'visible-area', area: 'selected-area', window: 'window' };
 
 const heading = document.querySelector('.meta h1');
-const detail = document.querySelector('.meta p');
+const detail = document.querySelector('.meta .detail');
 const stage = document.querySelector('.stage');
 const img = stage.querySelector('img');
 const actions = document.querySelector('.actions');
@@ -50,18 +50,24 @@ if (!shot) {
   // width divided by the display's ratio, which also keeps Fit from ever
   // enlarging a small capture past its real size.
   const zoom = document.querySelector('.zoom');
-  const size = () => { img.style.width = `${width / devicePixelRatio}px`; };
+  const size = () => {
+    img.style.width = `${width / devicePixelRatio}px`;
+    // With the whole width in view already, both sizes are the same picture.
+    const same = width / devicePixelRatio <= stage.getBoundingClientRect().width + 0.5;
+    zoom.hidden = same;
+    stage.classList.toggle('same', same);
+  };
   const watchRatio = () => {
     matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { size(); watchRatio(); }, { once: true });
   };
-  size();
+  new ResizeObserver(size).observe(stage);
   watchRatio();
   const setActual = (on) => {
     stage.classList.toggle('actual', on);
     for (const button of zoom.children) button.setAttribute('aria-pressed', String((button.dataset.zoom === 'actual') === on));
   };
   zoom.addEventListener('click', (e) => { if (e.target.dataset.zoom) setActual(e.target.dataset.zoom === 'actual'); });
-  img.addEventListener('click', () => setActual(!stage.classList.contains('actual')));
+  img.addEventListener('click', () => { if (!zoom.hidden) setActual(!stage.classList.contains('actual')); });
 
   // What just happened, at any window width and to screen readers too.
   const said = document.querySelector('.said');

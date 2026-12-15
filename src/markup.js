@@ -42,7 +42,7 @@ export function setupMarkup(shot, img, onPicture, save) {
   const opacity = strip.querySelector('.opacity input');
   const percent = strip.querySelector('.opacity output');
   const strength = strip.querySelector('.opacity span');
-  const note = strip.querySelector('.note');
+  const note = bar.querySelector('.note');
   const [undo, redo, remove] = ['undo', 'redo', 'remove'].map((name) => strip.querySelector(`.${name}`));
   const scale = shot.scale ?? 1;
   const whole = URL.createObjectURL(shot.blob);
@@ -563,7 +563,7 @@ export function setupMarkup(shot, img, onPicture, save) {
       // With something there already, a click should find it.
       if (marks.some((m) => m.kind !== 'crop')) tool = 'select';
       selected = marks.includes(mark) ? mark : null;
-      strip.hidden = false;
+      strip.hidden = note.hidden = false;
       layer.classList.add('on');
       layer.tabIndex = 0;
       toggle.setAttribute('aria-pressed', 'true');
@@ -585,7 +585,7 @@ export function setupMarkup(shot, img, onPicture, save) {
     }
     on = false;
     selected = null;
-    strip.hidden = true;
+    strip.hidden = note.hidden = true;
     layer.classList.remove('on');
     layer.tabIndex = -1;
     toggle.setAttribute('aria-pressed', 'false');
