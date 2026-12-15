@@ -24,6 +24,7 @@ PAGESNAP_SHOTS=/tmp/shots npm test   # also saves the popup and viewer as PNGs
 
 The groups are `pages` and `layouts` (what a capture holds), `edit` (the viewer, mark-up and exports), `share`, and `modes` (the other capture modes, the popup, failures and expiry).
 By default one browser runs for every two processor cores.
+The two live runs wait up to 20 seconds for a connection, so they can time out on a network that blocks any of the trackers.
 
 The test loads a temporary copy of the extension, with only its tracker and receiver addresses pointed at this machine, into a throwaway profile, opens the real popup, and checks the captured pixels, progress, downloads, and a full share between two tabs through a local tracker.
 The headed run answers the window picker with a flag that selects the test's own window by title, so nothing else on screen is captured; on macOS it needs Screen Recording allowed for Brave.
