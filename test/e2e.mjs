@@ -9,7 +9,7 @@
 // those alone.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, rm, readFile, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
@@ -128,6 +128,14 @@ async function waitFor(fn, what, ms = 30_000) {
   }
   throw new Error(`timed out waiting for ${what}`);
 }
+
+// The name of a finished download in `dir`. The browser first puts an empty
+// file under the final name; read, it is no picture, and once removed, the real
+// one still arrives.
+const downloaded = (dir, ending) => waitFor(async () => {
+  for (const name of await readdir(dir)) if (ending.test(name) && (await stat(join(dir, name)).catch(() => null))?.size) return name;
+  return null;
+}, `a ${ending.source} download`);
 
 // A solid-colour PNG, built by hand so the test needs no image library.
 function png(width, height, [r, g, b]) {
@@ -787,9 +795,8 @@ try {
 
     const downloads = await mkdtemp(join(tmpdir(), 'pagesnap-downloads-'));
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
-    const fileOf = (ext) => waitFor(async () => (await readdir(downloads)).find((f) => f.endsWith(ext)), `${ext} download`);
     await evaluate(viewer, 'document.querySelector(".download").click()');
-    const pngName = await fileOf('.png');
+    const pngName = await downloaded(downloads, /\.png$/);
     const pngFile = await readFile(join(downloads, pngName));
     check('file name: product, date, time, site and kind', /^pagecensor_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_127\.0\.0\.1-\d+_visible-area\.png$/.test(pngName), pngName);
     const phys = pngFile.indexOf('pHYs');
@@ -799,7 +806,7 @@ try {
     const pngDims = [pngFile.readUInt32BE(16), pngFile.readUInt32BE(20)];
     check('download PNG: full resolution', pngDims[0] === nw && pngDims[1] === nh, pngDims.join('x'));
     await evaluate(viewer, 'document.querySelector(".more").click(); document.querySelector(\'[data-format="jpeg"]\').click()');
-    const jpg = await readFile(join(downloads, await fileOf('.jpg')));
+    const jpg = await readFile(join(downloads, await downloaded(downloads, /\.jpg$/)));
     check('download JPG: says its resolution', jpg[13] === 1 && jpg.readUInt16BE(14) === 72 * DPR, `${jpg.readUInt16BE(14)} dpi`);
     // Width and height sit in the first SOF marker of a JPEG.
     let jpgDims = null;
@@ -846,7 +853,7 @@ try {
     // Decodes a saved file in the viewer, which may read only data: URLs.
     const saved = async (format, points, then = '') => {
       await evaluate(viewer, `${$(`[data-format="${format}"]`)}.click(); ${then}`);
-      const name = await waitFor(async () => (await readdir(out)).find((f) => /\.(png|jpg)$/.test(f)), `${format} download`);
+      const name = await downloaded(out, /\.(png|jpg)$/);
       const bytes = (await readFile(join(out, name))).toString('base64');
       await rm(join(out, name));
       return evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(new Blob([Uint8Array.from(atob('${bytes}'), (c) => c.charCodeAt(0))])), ${JSON.stringify(points)}); })()`);
@@ -1167,7 +1174,7 @@ try {
     // Crop: what is outside is in no copy, and what is inside stays in place.
     const file = async (format) => {
       await evaluate(viewer, `${$(`[data-format="${format}"]`)}.click()`);
-      const name = await waitFor(async () => (await readdir(out)).find((f) => /\.(png|jpg|pdf)$/.test(f)), `${format} download`);
+      const name = await downloaded(out, /\.(png|jpg|pdf)$/);
       const bytes = await readFile(join(out, name));
       await rm(join(out, name));
       return { name, bytes };
@@ -1258,6 +1265,7 @@ try {
     check('copy: Cmd+C copies the edited picture and says so', inCopy.join() === ['479dea', '479dea', blue].join(), inCopy.join(' '));
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4 }, viewer);
     for (let i = 0; i < 5; i++) await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4, autoRepeat: true }, viewer);
+    await downloaded(out, /\.png$/);
     await sleep(800);
     const byKey = (await readdir(out)).filter((f) => f.endsWith('.png'));
     check('download: Cmd+S held down saves once', byKey.length === 1, `${byKey.length}`);
@@ -1299,7 +1307,8 @@ try {
     await said('Could not copy');
     await click('.done');
     await sleep(500);
-    check('failure: no file, no copy, and still editing with the marks on', (await readdir(out)).length === 0 && await evaluate(viewer, 'copies') === 1 && await marks() === 3 && await evaluate(viewer, `!${$('.tools')}.hidden`));
+    const outcome = [(await readdir(out)).join(' ') || 'no file', `${await evaluate(viewer, 'copies') - 1} copies`, `${await marks()} marks`, await evaluate(viewer, `${$('.tools')}.hidden`) ? 'not editing' : 'editing'].join(', ');
+    check('failure: no file, no copy, and still editing with the marks on', outcome === 'no file, 0 copies, 3 marks, editing', outcome);
     await evaluate(viewer, '(() => { const p = OffscreenCanvas.prototype; p.convertToBlob = p.real; })()');
 
     // A reload, even in the middle of editing, never brings back what a
@@ -1331,7 +1340,8 @@ try {
     await open();
     await click('[data-tool="redact"]');
     await drag(100, 100, 200, 160);
-    const there = () => evaluate(twin, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), [[104, 104]]); })()`).then(([c]) => c === '479dea');
+    // Cannot be read while one picture is swapped for the other, so look again.
+    const there = () => evaluate(twin, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), [[104, 104]]); })()`).then(([c]) => c === '479dea', () => false);
     const followed = await waitFor(there, 'the other tab to follow', 5000).catch(() => false);
     check('two tabs: a redaction in one shows in the other', followed);
     await evaluate(twin, `${$('.markup')}.click()`);
@@ -1455,7 +1465,7 @@ try {
     const inbox = await mkdtemp(join(tmpdir(), 'pagesnap-inbox-'));
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: inbox });
     await evaluate(receiver, 'document.querySelector(".result .download").click()');
-    const file = await waitFor(async () => (await readdir(inbox)).find((f) => f.endsWith('.png')), 'received download');
+    const file = await downloaded(inbox, /\.png$/);
     check('share: the received file is named the same way', /^pagecensor_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_shared\.png$/.test(file), file);
     const received = createHash('sha256').update(await readFile(join(inbox, file))).digest('hex');
     await rm(inbox, { recursive: true, force: true });
