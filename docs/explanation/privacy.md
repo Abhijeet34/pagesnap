@@ -20,7 +20,7 @@ Removing the extension removes them all.
 Copy and Download put the image on your clipboard or in your downloads folder.
 
 Share sends the image, encrypted, straight to the one browser whose code you type in.
-To introduce the two browsers it contacts three public trackers and two STUN servers, named in `share/p2p.js`.
+To introduce the two browsers it contacts one public tracker, three public Nostr relays and two STUN servers, named in `share/p2p.js`.
 Each can see the IP address of both people and the time of the share; none can read the image or the link's key.
 The recipient's page is on GitHub Pages, so GitHub sees that the page was opened, and not the key.
 [How sharing works](sharing.md) has the detail.

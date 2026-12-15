@@ -199,8 +199,54 @@ const server = createServer(async (req, res) => {
 // relayed message so the test can check nothing readable passed through it.
 const relayed = [];
 const swarms = new Map();
+// The same socket server is a Nostr relay at /relay. Each kind can be made to
+// accept and then say nothing, so a share is held to the other one. Refusing
+// instead would have the browser slow every later socket from these tabs.
+const silent = { tracker: false, relay: true };
+const listeners = new Map();
+
+// BIP 340 verification, and the checks a public relay makes of an event.
+const P = 2n ** 256n - 2n ** 32n - 977n;
+const ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const G = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n];
+const mod = (a, m = P) => ((a % m) + m) % m;
+const power = (base, exponent) => {
+  let r = 1n;
+  for (let b = mod(base), e = exponent; e; e >>= 1n, b = mod(b * b)) if (e & 1n) r = mod(r * b);
+  return r;
+};
+const inverse = (a) => {
+  let [r, next, x, y] = [P, mod(a), 0n, 1n];
+  while (next) [r, next, x, y] = [next, r % next, y, x - y * (r / next)];
+  return mod(x);
+};
+const plus = (a, b) => {
+  if (!a || !b) return a ?? b;
+  if (a[0] === b[0] && a[1] !== b[1]) return null;
+  const slope = a[0] === b[0] ? 3n * a[0] * a[0] * inverse(2n * a[1]) : (b[1] - a[1]) * inverse(b[0] - a[0]);
+  const x = mod(slope * slope - a[0] - b[0]);
+  return [x, mod(slope * (a[0] - x) - a[1])];
+};
+const times = (point, n) => {
+  let r = null;
+  for (let p = point, k = n; k; k >>= 1n, p = plus(p, p)) if (k & 1n) r = plus(r, p);
+  return r;
+};
+const sha = (...parts) => parts.reduce((h, p) => h.update(p), createHash('sha256')).digest();
+function refusal({ id, pubkey, created_at, kind, tags, content, sig }) {
+  // Relays differ in how they escape anything else when they hash an event.
+  if (!/^[ -~]*$/.test(content)) return 'invalid: bad event id';
+  if (sha(JSON.stringify([0, pubkey, created_at, kind, tags, content])).toString('hex') !== id) return 'invalid: bad event id';
+  const tag = sha('BIP0340/challenge');
+  const e = BigInt(`0x${sha(tag, tag, Buffer.from(sig.slice(0, 64) + pubkey + id, 'hex')).toString('hex')}`) % ORDER;
+  const x = BigInt(`0x${pubkey}`);
+  const root = power(x ** 3n + 7n, (P + 1n) / 4n);
+  const r = plus(times(G, BigInt(`0x${sig.slice(64)}`)), times([x, root % 2n ? P - root : root], ORDER - e));
+  return r && r[1] % 2n === 0n && r[0] === BigInt(`0x${sig.slice(0, 64)}`) ? '' : 'invalid: bad signature';
+}
 const tracker = createServer();
 tracker.on('upgrade', (req, socket) => {
+  const isRelay = req.url === '/relay';
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   const send = (obj) => {
@@ -223,8 +269,22 @@ tracker.on('upgrade', (req, socket) => {
       const payload = Buffer.from(buffer.subarray(at + 4, at + 4 + len)).map((b, i) => b ^ mask[i % 4]);
       buffer = buffer.subarray(at + 4 + len);
       if (op === 8) return socket.end();
-      if (op !== 1) continue;
+      if (op !== 1 || silent[isRelay ? 'relay' : 'tracker']) continue;
       const msg = JSON.parse(payload.toString());
+      if (isRelay) {
+        const [type, body, filter] = msg;
+        if (type === 'REQ') {
+          listeners.set(send, { name: body, room: filter['#x'][0], kind: filter.kinds[0] });
+          send(['EOSE', body]);
+        } else if (type === 'EVENT') {
+          const why = refusal(body);
+          send(['OK', body.id, !why, why]);
+          if (why) continue;
+          relayed.push(JSON.parse(Buffer.from(body.content, 'base64url').toString()));
+          for (const [deliver, { name, room, kind }] of listeners) if (kind === body.kind && body.tags.some(([k, v]) => k === 'x' && v === room)) deliver(['EVENT', name, body]);
+        }
+        continue;
+      }
       relayed.push(msg);
       const swarm = swarms.get(msg.info_hash) ?? new Map();
       swarms.set(msg.info_hash, swarm);
@@ -243,6 +303,7 @@ tracker.on('upgrade', (req, socket) => {
       });
     }
   });
+  socket.on('close', () => listeners.delete(send));
   socket.on('error', () => {}); // a browser closing its tab drops the socket
 });
 await new Promise((r) => tracker.listen(0, '127.0.0.1', r));
@@ -250,12 +311,12 @@ const trackerUrl = `ws://127.0.0.1:${tracker.address().port}`;
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-// PAGESNAP_LIVE=1 shares through the real public trackers and STUN servers.
+// PAGESNAP_LIVE=1 shares through the real public tracker, relays and STUN servers.
 // PAGESNAP_PUBLISHED=1 goes further and changes nothing at all, so the shipped
-// receiver page, trackers and STUN servers are exactly what is tested.
+// receiver page, tracker, relays and STUN servers are exactly what is tested.
 // Otherwise everything stays on this machine. The addresses are patched into a
 // throwaway copy, so the product carries no test switch; a patch that no longer
-// matches throws, which also catches a tracker its two policies do not allow.
+// matches throws, which also catches a server its two policies do not allow.
 const PUBLISHED = process.env.PAGESNAP_PUBLISHED === '1';
 const LIVE = PUBLISHED || process.env.PAGESNAP_LIVE === '1';
 const EXT = await mkdtemp(join(tmpdir(), 'pagesnap-ext-'));
@@ -267,9 +328,11 @@ async function patch(file, from, to) {
 }
 if (!PUBLISHED) await patch('src/config.js', 'https://abhijeet34.github.io/pagesnap/', `${origin}/share/`);
 if (!LIVE) {
-  const list = (await readFile(join(EXT, 'share/p2p.js'), 'utf8')).match(/^const TRACKERS = \[(.+)\];$/m)[1];
-  const hosts = list.replaceAll(/[',]/g, '');
-  await patch('share/p2p.js', list, `'${trackerUrl}'`);
+  const source = await readFile(join(EXT, 'share/p2p.js'), 'utf8');
+  const [trackers, relays] = ['TRACKERS', 'RELAYS'].map((name) => source.match(new RegExp(`^const ${name} = \\[(.+)\\];$`, 'm'))[1]);
+  const hosts = `${trackers} ${relays}`.replaceAll(/[',]/g, '');
+  await patch('share/p2p.js', trackers, `'${trackerUrl}'`);
+  await patch('share/p2p.js', relays, `'${trackerUrl}/relay'`);
   await patch('share/p2p.js', (await readFile(join(EXT, 'share/p2p.js'), 'utf8')).match(/^const ICE = .+$/m)[0], 'const ICE = [];');
   await patch('share/index.html', `connect-src ${hosts};`, `connect-src ${trackerUrl};`);
   await patch('manifest.json', `connect-src data: ${hosts};`, `connect-src data: ${trackerUrl};`);
@@ -1463,6 +1526,19 @@ try {
       check('share: with no direct connection, both sides are told', told.startsWith('Someone') && stuck.startsWith('Couldn'), `${told} / ${stuck}`);
       await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
 
+      // The tracker stalls, as the public one does at times: a relay introduces
+      // the two instead.
+      Object.assign(silent, { tracker: true, relay: false });
+      const before = relayed.length;
+      const viaRelay = await openReceiver(await openShare());
+      const relayCode = await waitFor(() => evaluate(viaRelay, 'document.querySelector(".code")?.textContent || null'), 'a code through the relay', 20_000).catch(() => null);
+      if (relayCode) await enter(relayCode);
+      const arrived = relayCode && await waitFor(() => evaluate(viaRelay, '!document.querySelector(".result").hidden'), 'the image', 20_000).catch(() => false);
+      check('share: arrives through a relay when the tracker is silent', arrived, relayCode ?? 'never connected');
+      const events = relayed.slice(before);
+      check('share: a relay never saw a readable connection offer', events.some((m) => m.offer) && events.some((m) => m.answer) && !/v=0|a=fingerprint|a=candidate/.test(JSON.stringify(events)), `${events.length} messages`);
+      await evaluate(sender, 'document.querySelector(".sheet .stop")?.click()');
+
       // No introduction server can be reached.
       await evaluate(sender, `globalThis.WebSocket = class extends EventTarget { constructor() { super(); setTimeout(() => this.onclose?.(), 50); } send() {} close() {} }`);
       await openShare();
@@ -1637,12 +1713,14 @@ try {
 
   // Visible area.
   if (want('modes')) {
-    let viewport;
-    const { viewer } = await capture('/long', 'visible', async (page) => {
-      viewport = await evaluate(page, '[document.documentElement.clientWidth, innerHeight]');
-    });
+    // Measured on both sides of the capture: the browser's own bar above the
+    // page can close in between, and the window is then taller.
+    const sizes = [];
+    const measure = async (session) => sizes.push(await evaluate(session, '[document.documentElement.clientWidth, innerHeight]'));
+    const { viewer, page } = await capture('/long', 'visible', measure);
+    await measure(page.session);
     const [w, h, colors] = await sample(viewer, [[20, 30 * DPR], [20, 300 * DPR]]);
-    check('visible: viewport size, without the window scrollbar', Math.abs(w - viewport[0] * DPR) <= 1 && Math.abs(h - viewport[1] * DPR) <= 1, `${w}x${h}`);
+    check('visible: viewport size, without the window scrollbar', sizes.some(([cw, ch]) => Math.abs(w - cw * DPR) <= 1 && Math.abs(h - ch * DPR) <= 1), `${w}x${h} of ${sizes.join(' / ')}`);
     check('visible: content', colors[0] === HEADER && colors[1] === BANDS[0], colors.join(' '));
   }
 
@@ -1744,7 +1822,7 @@ try {
   // A page that will not scroll further says so instead of looking complete.
   if (want('modes')) {
     const { viewer } = await capture('/stuck', 'scroll');
-    const detail = await evaluate(viewer, 'document.querySelector(".meta p").textContent');
+    const detail = await waitFor(() => evaluate(viewer, 'document.querySelector(".meta p")?.textContent'), 'details');
     check('scroll: a stalled page is marked as stopped early', detail.includes('Stopped early'), detail);
   }
 
