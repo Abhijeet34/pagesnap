@@ -1542,7 +1542,8 @@ try {
     if (can) {
       await start(cancelling.popupSession);
       const title = await waitFor(async () => { const t = await extensionError(); return t !== 'PageSnap' && t; }, 'the end').catch(() => 'no error reported');
-      check('cancelled on the debugging bar: stops there', /cancelled/.test(title) && !(await made(cancelling.seen)()), title);
+      const opened = (await targets()).filter((t) => !cancelling.seen.has(t.targetId) && t.url.includes('/src/viewer.html#')).map((t) => t.url.split('#')[1]);
+      check('cancelled on the debugging bar: stops there', /cancelled/.test(title) && opened.every((id) => id === 'none'), `${title} viewers opened: ${opened.join(' ') || 'none at all'}`);
     } else console.log('     cancel: this browser gives no way to stand in for the bar');
 
     // A worker killed mid-capture leaves a percentage; the next one clears it.
