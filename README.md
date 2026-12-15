@@ -7,7 +7,7 @@ PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, a
 Full page uses the browser's debugging permission and shows its "started debugging" bar.
 [Limits](#limits) says what it cannot capture or hide.
 
-![PageSnap's share dialog over a captured test page, with a one-time abhijeet34.github.io link and the box for the 4-digit code the recipient reads out](docs/images/share-request.png)
+![PageSnap's share dialog over a captured page of sample invoices, with a one-time link and the 4-digit code the recipient read out](docs/images/share-request.png)
 
 - **The whole page in one image**, fixed header shown once.
 - **Redact and mark up** before sharing: redactions erase pixels.
@@ -44,7 +44,8 @@ Click the toolbar icon, or press a shortcut:
 Change the shortcuts at `brave://extensions/shortcuts`; a fifth, a full-page capture by scrolling, has none until you set one.
 
 The popup and the toolbar badge show progress while a capture runs.
-Each capture opens in a viewer: Fit or 100% (one image pixel per screen pixel), Edit (crop, redact, highlight, arrow, box, draw, text), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`), JPG or PDF.
+Each capture opens in a viewer: Edit (crop, redact, highlight, arrow, box, draw, text), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`), JPG or PDF.
+In a window narrower than the capture it also offers Fit or 100% (one image pixel per screen pixel).
 Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20; in a private window they go when it closes.
 
 Files are named by time, site and kind, such as `pagesnap_2026-12-14_05-22-15_github.com_full-page.png`, so a folder of them sorts by date.
@@ -62,13 +63,14 @@ The end-to-end test loads the extension into a throwaway headless Brave profile,
 cd pagesnap && npm test
 ```
 
-It prints one `ok` line per check at each of two screen pixel ratios, how long captures took, and ends each pass with `all passed`; it took 3 minutes 57 seconds on a Mac.
-The first lines:
+It runs in groups, several at once, at each of two screen pixel ratios.
+Each group prints one `ok` line per check and how long captures took; three runs took 98 to 120 seconds on an 8-core Mac.
+From the `pages` group, and the last line:
 
 ```text
 ok   full: height covers the whole page  (1970x12000)
 ok   full: fixed header at the top  (#ff0000)
-ok   full: every band at its offset  (#1e88e5 #43a047 #fdd835 #8e24aa #00acc1 #f4511e #6d4c41 #3949ab #c0ca33 #d81b60 #00897b #5e35b1)
+every group passed in 98 s
 ```
 
 ## Limits

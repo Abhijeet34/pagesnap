@@ -5,7 +5,8 @@
 //
 //   node test/e2e.mjs [path-to-browser-binary]
 //
-// Window capture is not covered: it needs the system picker and a human.
+// test/run.mjs runs its groups side by side; PAGESNAP_ONLY=edit,share runs
+// those alone.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { cp, mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
@@ -279,8 +280,13 @@ const browser = spawn(BROWSER, [
   '--no-first-run', ...(WIDE ? ['--force-color-profile=display-p3-d65'] : []), `--window-size=${W},${H}`, `--force-device-scale-factor=${DPR}`, 'about:blank',
 ], { stdio: 'ignore' });
 
+const ONLY = process.env.PAGESNAP_ONLY?.split(',');
+const want = (group) => !ONLY || ONLY.includes(group);
+
 let failures = 0;
+let ran = 0;
 function check(name, ok, detail = '') {
+  ran++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? `  (${detail})` : ''}`);
   if (!ok) failures++;
 }
@@ -468,7 +474,7 @@ try {
   })()`);
 
   // Full page and scrolling capture of the document-scroll page.
-  for (const mode of ['full', 'scroll']) {
+  if (want('pages')) for (const mode of ['full', 'scroll']) {
     const { viewer, page } = await capture('/long', mode);
     const points = [[20, 30 * DPR], ...BANDS.map((_, i) => [20, (i * 500 + 250) * DPR]), [20, 1030 * DPR], [20, 5530 * DPR]];
     const [w, h, colors] = await sample(viewer, points);
@@ -482,7 +488,7 @@ try {
   }
 
   // Full page from a scrolled position still starts at the top of the document.
-  {
+  if (want('pages')) {
     const { viewer, page } = await capture('/long', 'full', null, (p) => waitFor(() => evaluate(p, 'scrollTo(0, 2000), scrollY === 2000'), 'setup scroll'));
     const [w, h, colors] = await sample(viewer, [[20, 30 * DPR], ...BANDS.map((_, i) => [20, (i * 500 + 250) * DPR])]);
     check('full from scrolled page: whole page', h === 6000 * DPR && colors[0] === HEADER && BANDS.every((c, i) => colors[i + 1] === c), `${w}x${h} ${colors.join(' ')}`);
@@ -490,14 +496,14 @@ try {
   }
 
   // Full page on an app-style page falls back to the inner pane.
-  {
+  if (want('pages')) {
     const { viewer } = await capture('/inner', 'full');
     const [w, h, colors] = await sample(viewer, BANDS.slice(0, 8).map((_, i) => [20, (i * 400 + 200) * DPR]));
     check('full inner pane: falls back to the pane content', h === 3200 * DPR && BANDS.slice(0, 8).every((c, i) => colors[i] === c), `${w}x${h}`);
   }
 
   // Sticky bars stay in place, and a header pinned on scroll appears once.
-  {
+  if (want('pages')) {
     const { viewer } = await capture('/sticky', 'scroll');
     const stickyAt = 1040;
     const [w, h, colors] = await sample(viewer, [[20, 20 * DPR], [20, (stickyAt + 40) * DPR], ...[1, 2, 3, 4].map((k) => [20, (stickyAt + 80 + k * 600 + 20) * DPR])]);
@@ -508,7 +514,7 @@ try {
   }
 
   // Pages past the canvas limit come out scaled to fit, not cut off or failed.
-  for (const mode of ['full', 'scroll']) {
+  if (want('pages')) for (const mode of ['full', 'scroll']) {
     const { viewer } = await capture('/tall', mode);
     const [w, h, colors] = await sample(viewer, [[5, 5], [5, 0]]);
     const scale = h / (20000 * DPR);
@@ -526,7 +532,7 @@ try {
 
   // Right-aligned content keeps its place: the render itself has no scrollbar,
   // which would otherwise lay the page out wider than it was measured.
-  for (const path of ['/right', '/right-short']) {
+  if (want('layouts')) for (const path of ['/right', '/right-short']) {
     const { viewer } = await capture(path, 'full');
     const [w] = await sample(viewer, []);
     const [, , colors] = await sample(viewer, [[w - 1, 50], [Math.ceil(w - 100 * DPR) + 2, 50], [Math.floor(w - 100 * DPR) - 3, 50]]);
@@ -534,7 +540,7 @@ try {
   }
 
   // Full page wider than one render: the far right is the page's own content.
-  {
+  if (want('layouts')) {
     const { viewer } = await capture('/verywide', 'full');
     const [w, h, colors] = await sample(viewer, [[5, 5], [Math.round(8900 * DPR), 5], [Math.round(8900 * DPR), Math.round(590 * DPR)]]);
     check('full very wide: whole width', w === 9000 * DPR, `${w}x${h}`);
@@ -542,7 +548,7 @@ try {
   }
 
   // Scrolling capture follows an inner scroll pane.
-  {
+  if (want('layouts')) {
     const { viewer, page } = await capture('/inner', 'scroll');
     const points = BANDS.slice(0, 8).map((_, i) => [20, (i * 400 + 200) * DPR]);
     const [w, h, colors] = await sample(viewer, points);
@@ -552,14 +558,14 @@ try {
   }
 
   // Inner pane found even when the document overflows by its body margin.
-  for (const mode of ['full', 'scroll']) {
+  if (want('layouts')) for (const mode of ['full', 'scroll']) {
     const { viewer } = await capture('/inner-margin', mode);
     const [w, h] = await sample(viewer, []);
     check(`${mode} inner pane with body margin: pane content`, h === 3200 * DPR, `${w}x${h}`);
   }
 
   // Fixed header inside a shadow root appears once.
-  {
+  if (want('layouts')) {
     const { viewer } = await capture('/shadow', 'scroll');
     const [w, h, colors] = await sample(viewer, [[20, 30 * DPR], ...[1, 2, 3, 4, 5, 6, 7].map((i) => [20, (i * 500 + 30) * DPR])]);
     check('shadow DOM: header at the top', colors[0] === HEADER, colors[0]);
@@ -567,7 +573,7 @@ try {
   }
 
   // Horizontal scroll position does not shift the capture.
-  {
+  if (want('layouts')) {
     // A tab that has only just loaded can drop a scroll, so retry until it holds.
     const { viewer, page } = await capture('/wide', 'scroll', null, (p) => waitFor(() => evaluate(p, 'scrollTo(500, 0), scrollX === 500'), 'setup scroll'));
     const [w, h, colors] = await sample(viewer, [[20, 100 * DPR], [20, 2500 * DPR]]);
@@ -580,7 +586,7 @@ try {
   // the page as it was. Stitching always stops with an error. A Full page may
   // also finish, as Chrome can keep drawing a tab it is capturing: then the
   // picture has to be right from top to bottom.
-  for (const mode of ['scroll', 'full']) {
+  if (want('layouts')) for (const mode of ['scroll', 'full']) {
     const { targetId, page, popupSession, seen } = await openPopup('/tall');
     await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => { chrome.runtime.sendMessage({ type: 'capture', mode: '${mode}', tabId: t.id }); })`);
     await sleep(mode === 'full' ? 800 : 1500);
@@ -609,7 +615,7 @@ try {
   }
 
   // Window capture, headed only: picks this test's window through the flag.
-  if (HEADED) {
+  if (HEADED && want('modes')) {
     const { popupSession, seen } = await openPopup('/wintarget');
     await evaluate(popupSession, `document.querySelector('[data-mode="window"]').click()`);
     const viewer = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#') && !t.url.endsWith('#none')), 'window viewer')
@@ -634,7 +640,7 @@ try {
 
   // Full page loads lazy images before rendering, and the popup shows real
   // progress while it does.
-  {
+  if (want('layouts')) {
     const { viewer, progress, page } = await capture('/lazy', 'full');
     const lazyState = await evaluate(page.session, '(() => { const i = document.querySelector("img"); return `complete=${i.complete} natural=${i.naturalWidth}`; })()');
     const [w, h, colors] = await sample(viewer, [[200 * DPR, 5150 * DPR], [20, 100 * DPR]]);
@@ -643,14 +649,14 @@ try {
     check('progress: popup showed rising percentages', percents.length >= 2 && percents.at(-1) > percents[0], progress.join(' | '));
   }
 
-  for (const path of ['/lazy-observer', '/lazy-handler']) {
+  if (want('layouts')) for (const path of ['/lazy-observer', '/lazy-handler']) {
     const { viewer } = await capture(path, 'full');
     const [, , colors] = await sample(viewer, Array.from({ length: 12 }, (_, i) => [200 * DPR, (i * 1000 + 950) * DPR]));
     check(`${path}: every image a script loads on the way down is in the capture`, colors.every((c) => c === LAZY), `${colors.filter((c) => c === LAZY).length} of 12`);
   }
 
   // Stitching waits for an image that is still loading when it scrolls into view.
-  {
+  if (want('layouts')) {
     const { viewer } = await capture('/lazy-pane', 'full');
     const [w, h, colors] = await sample(viewer, [[200 * DPR, 2150 * DPR]]);
     check('lazy in an inner pane: image loaded in the capture', colors[0] === LAZY, `${w}x${h} ${colors[0]}`);
@@ -658,7 +664,7 @@ try {
 
   // Viewer: 100% is one image pixel per device pixel, Fit never enlarges, and
   // both download formats keep the full resolution.
-  {
+  if (want('edit')) {
     const { viewer } = await capture('/long', 'visible');
     const [nw, nh] = await sample(viewer, []);
     // The format menu's two-line items must each get their own room.
@@ -686,6 +692,14 @@ try {
     check('viewer menu: stays on screen in a narrow window', narrow.left >= 0 && narrow.right <= narrow.width, JSON.stringify(narrow));
     check('viewer menu: items neither overlap nor scroll', menu.apart && menu.fits && !menu.scrolls, JSON.stringify(menu));
     const css = (q) => evaluate(viewer, `(() => { const i = document.querySelector('main img'); return ${q}; })()`);
+    // In a window as wide as the capture both sizes are the same picture, so the
+    // choice is offered only where it changes something.
+    const offered = () => css('document.querySelector(".zoom").checkVisibility()');
+    const whole = !(await waitFor(async () => !(await offered()), 'one size in a wide window', 5000).catch(() => false));
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 600, height: 600, deviceScaleFactor: DPR, mobile: false }, viewer);
+    const squeezed = await waitFor(offered, 'the two sizes in a narrow window', 5000).catch(() => false);
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
+    check('viewer: Fit and 100% are offered only where they differ', !whole && squeezed, `whole ${whole}, squeezed ${squeezed}`);
     await evaluate(viewer, 'document.querySelector("[data-zoom=actual]").click()');
     const actual = await css('[i.getBoundingClientRect().width * devicePixelRatio, document.querySelector("[data-zoom=actual]").getAttribute("aria-pressed")]');
     check('viewer 100%: one image pixel per device pixel', Math.abs(actual[0] - nw) <= 1 && actual[1] === 'true', `${actual[0]} device px for ${nw} px`);
@@ -733,7 +747,7 @@ try {
   }
 
   // Marking up: what is drawn over the image is in every copy that leaves.
-  {
+  if (want('edit')) {
     const { viewer } = await capture('/long', 'visible');
     const $ = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const click = (selector) => evaluate(viewer, `${$(selector)}.click()`);
@@ -1062,6 +1076,10 @@ try {
         tops.push(await top());
         await click('.undo');
       }
+      if (width >= 1000) {
+        const rows = await evaluate(viewer, `new Set([...document.querySelectorAll('.tools button')].map((b) => Math.round(b.getBoundingClientRect().top))).size`);
+        check(`mark up: the tools take one row, ${width} wide`, rows === 1, `${rows} rows`);
+      }
       check(`mark up: the bar keeps its height, ${width} wide`, new Set(tops).size === 1, [...new Set(tops)].join());
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
@@ -1283,7 +1301,8 @@ try {
     await open();
     await click('[data-tool="redact"]');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 760, height: 700, deviceScaleFactor: DPR, mobile: false }, viewer);
-    await waitFor(() => evaluate(viewer, 'innerWidth === 760'), 'the narrow window');
+    // The Fit and 100% buttons come a frame after the new width, and make room.
+    await waitFor(() => evaluate(viewer, `innerWidth === 760 && ${$('.zoom')}.checkVisibility()`), 'the narrow window');
     const shrunk = await evaluate(viewer, `${$('main img')}.getBoundingClientRect().width / ${$('main img')}.naturalWidth * ${DPR}`);
     await drag(100 * shrunk, 80 * shrunk, 200 * shrunk, 140 * shrunk);
     const scaled = await saved('png', [[103, 83], [197, 137], [97, 100], [203, 100]]);
@@ -1301,7 +1320,7 @@ try {
   // Share: the image goes peer to peer through the local tracker; both sides
   // agree on the code, the bytes arrive intact, nothing readable crosses the
   // tracker, and the key leaves the recipient's address bar.
-  {
+  if (want('share')) {
     const { viewer } = await capture('/long', 'visible');
     const sender = viewer;
     await waitFor(() => evaluate(sender, '!document.querySelector(".share")?.hidden'), 'share button');
@@ -1347,6 +1366,8 @@ try {
       document.querySelector('.sheet .link').dispatchEvent(e);
       return !e.defaultPrevented;
     })()`);
+    const ways = await evaluate(sender, `[...document.querySelectorAll('.sheet button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim()).join()`);
+    check('share: while waiting, only Copy link and Stop sharing', ways === 'Copy link,Stop sharing', ways);
     check('share: Cmd+C in the link field copies the link, not the image', fieldKeepsCopy);
     check('share: link carries only a 256-bit key in the fragment', /#[A-Za-z0-9_-]{43}$/.test(link), link.replace(/#.*/, '#…'));
     const receiver = await openReceiver(link);
@@ -1376,6 +1397,8 @@ try {
     await waitFor(() => evaluate(sender, '!document.querySelector(".sent").hidden'), 'sender sees sent');
     await shoot(sender, 'share-sent');
     await shoot(receiver, 'receiver-result');
+    const room = await waitFor(() => evaluate(receiver, '(({ naturalWidth: n, width }) => width > 1 && [width, Math.min(n / devicePixelRatio, innerWidth - 120)])(document.querySelector(".result img"))'), 'received picture');
+    check('share: the recipient sees the picture as large as their window allows', room[0] >= room[1], `${room[0]} css px of ${room[1]}`);
     for (const [page, name] of [[sender, 'viewer'], [receiver, 'receiver page']]) check(`${name}: set in the house typeface`, await evaluate(page, 'document.fonts.ready.then(() => [...document.fonts].some((f) => f.family === "Archivo" && f.status === "loaded"))'));
     check('share: link is one-time', (await evaluate(sender, 'document.querySelector(".sheet .link").value')) === '');
     const plain = relayed.filter((m) => /v=0|a=fingerprint|a=candidate/.test(JSON.stringify(m)));
@@ -1436,7 +1459,7 @@ try {
   }
 
   // Browser zoom: full resolution, and tiles of a tall page in their places.
-  for (const [path, zoom, height, n] of [['/long', 1.25, 6000, 12], ['/tall', 0.8, 20000, 10]]) {
+  if (want('modes')) for (const [path, zoom, height, n] of [['/long', 1.25, 6000, 12], ['/tall', 0.8, 20000, 10]]) {
     const { page, popupSession, seen } = await openPopup(path);
     const setZoom = (session, z) => evaluate(session, `chrome.tabs.query({}).then((ts) => Promise.all(ts.filter((t) => t.url?.startsWith(${JSON.stringify(origin + path)})).map((t) => chrome.tabs.setZoom(t.id, ${z}))))`);
     await setZoom(popupSession, zoom);
@@ -1454,7 +1477,7 @@ try {
   }
 
   // Sections shorter than the window that snap into place.
-  {
+  if (want('modes')) {
     const { viewer, page } = await capture('/snap', 'scroll');
     const [w, h] = await sample(viewer, []);
     const bad = await strays(viewer, 20, BANDS);
@@ -1464,12 +1487,12 @@ try {
   }
 
   // A pinched page shows only its magnified part, so stitching it would be wrong.
-  {
+  if (want('modes')) {
     const { popupSession } = await openPopup('/long', (p) => cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }, p));
     const { error } = await evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'scroll', tabId: t.id }))`);
     check('scroll while pinch-zoomed: refused with the remedy', /Pinch the page back/.test(error), error);
   }
-  {
+  if (want('modes')) {
     const { page, popupSession } = await openPopup('/long', (p) => cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }, p));
     await evaluate(popupSession, 'document.querySelector("[data-mode=area]").click()').catch(() => {}); // the popup closes itself
     await sleep(700);
@@ -1482,7 +1505,7 @@ try {
   }
 
   // Things going wrong at the worst moment, arranged inside the worker.
-  {
+  if (want('modes')) {
     const worker = await attach((await targets()).find((t) => t.type === 'service_worker' && t.url.includes(extId)).targetId);
     const start = (popupSession) => evaluate(popupSession, `void chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'full', tabId: t.id }))`);
     const made = (seen) => async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#'));
@@ -1537,7 +1560,7 @@ try {
 
   // A browser page: Full page cannot run, and the popup opened next explains a
   // failure it was not there to see. The shown keys are the bound ones.
-  {
+  if (want('modes')) {
     const { targetId } = await cdp.send('Target.createTarget', { url: 'chrome://version/' });
     const tab = await waitFor(async () => (await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] })).targetInfos.find((t) => /^\w+:\/\/version/.test(t.url)), 'browser page');
     const popupOn = async () => {
@@ -1574,7 +1597,7 @@ try {
   }
 
   // Shots expire without PageSnap being opened: an alarm deletes them.
-  {
+  if (want('modes')) {
     const { viewer } = await capture('/long', 'visible');
     const due = await evaluate(viewer, 'chrome.alarms.get("prune").then((a) => a && (a.scheduledTime - Date.now()) / 3600000)');
     check('expiry: a deletion is scheduled within a day', due > 0 && due <= 24.01, `${due?.toFixed(2)} h`);
@@ -1598,7 +1621,7 @@ try {
   }
 
   // Visible area.
-  {
+  if (want('modes')) {
     let viewport;
     const { viewer } = await capture('/long', 'visible', async (page) => {
       viewport = await evaluate(page, '[document.documentElement.clientWidth, innerHeight]');
@@ -1609,7 +1632,7 @@ try {
   }
 
   // Scrollbars inside the page disappear without moving anything.
-  for (const mode of ['visible', 'full']) {
+  if (want('modes')) for (const mode of ['visible', 'full']) {
     const { viewer, page } = await capture('/bars', mode);
     const bars = await evaluate(page.session, '[...document.querySelectorAll(".p")].map((el) => el.offsetWidth - el.clientWidth)');
     const bad = (await Promise.all([378, 394, 399].map((x) => strays(viewer, x * DPR, [BANDS[0], BANDS[1]])))).flat();
@@ -1617,7 +1640,7 @@ try {
     check(`${mode}: page left unmarked`, await evaluate(page.session, 'document.querySelectorAll("[data-pagesnap-bar]").length === 0'));
   }
   // Hiding them must not change their width, which would reflow the text.
-  {
+  if (want('modes')) {
     const widths = () => [...document.querySelectorAll('.p')].map((el) => el.clientWidth).join(' ');
     const { page, popupSession } = await openPopup('/bars');
     const before = await evaluate(page, `(${widths})()`);
@@ -1634,13 +1657,13 @@ try {
     })`);
     check('scrollbars keep their room while hidden', before === during, `${before} / ${during}`);
   }
-  {
+  if (want('modes')) {
     const { viewer } = await capture('/bodybar', 'visible');
     const [w] = await sample(viewer, []);
     const bad = await strays(viewer, w - 4, [BANDS[0]]);
     check('visible: no scrollbar of a scrolling <body>', bad.length === 0, `${bad.length} stray px of ${w} wide`);
   }
-  for (const mode of ['visible', 'scroll']) {
+  if (want('modes')) for (const mode of ['visible', 'scroll']) {
     const { viewer, page } = await capture('/quirks', mode);
     const [w] = await sample(viewer, []);
     const window = await evaluate(page.session, 'document.scrollingElement.clientWidth');
@@ -1660,7 +1683,7 @@ try {
     await mouse('mouseMoved', 300, 250, 1);
     await mouse('mouseReleased', 300, 250, 0);
   };
-  {
+  if (want('modes')) {
     const { viewer } = await capture('/long', 'area', drag);
     const [w, h, colors] = await sample(viewer, [[10, 10], [100 * DPR, 75 * DPR], [195 * DPR, 145 * DPR]]);
     check('area: crop size', w === Math.round(200 * DPR) && h === Math.round(150 * DPR), `${w}x${h}`);
@@ -1669,7 +1692,7 @@ try {
 
   // An open modal dialog disables everything outside it, so the overlay has to
   // open above it, and the dialog has to survive.
-  {
+  if (want('modes')) {
     const { viewer, page } = await capture('/modal', 'area', async (p) => {
       await waitFor(() => evaluate(p, 'document.documentElement.children.length > 2'), 'area overlay');
       const mouse = (type, x, y, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 }, p);
@@ -1684,7 +1707,7 @@ try {
   }
 
   // A page that deletes the overlay must not lock area capture until reload.
-  {
+  if (want('modes')) {
     const overlay = (page) => waitFor(() => evaluate(page, 'document.documentElement.lastElementChild.tagName === "DIV"'), 'area overlay');
     const { viewer } = await capture('/long', 'area', async (page) => {
       await overlay(page);
@@ -1704,11 +1727,14 @@ try {
   }
 
   // A page that will not scroll further says so instead of looking complete.
-  {
+  if (want('modes')) {
     const { viewer } = await capture('/stuck', 'scroll');
     const detail = await evaluate(viewer, 'document.querySelector(".meta p").textContent');
     check('scroll: a stalled page is marked as stopped early', detail.includes('Stopped early'), detail);
   }
+
+  // A mistyped group would otherwise pass without having looked at anything.
+  if (!ran) throw new Error(`No checks in the group ${ONLY}`);
 
   // Every capture above has ended, so none may leave the popup locked.
   {

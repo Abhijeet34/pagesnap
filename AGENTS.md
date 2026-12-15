@@ -15,7 +15,9 @@ The toolbar icons are the one generated asset: after editing `icons/icon.svg` or
 npm test
 ```
 
-It runs `test/e2e.mjs` twice in a throwaway headless Brave profile, at pixel ratios 2 and 1.5, and took 4 minutes 15 seconds on 2026-12-14.
+`test/run.mjs` runs the groups of `test/e2e.mjs` side by side at pixel ratios 2 and 1.5, each in a throwaway headless Brave profile, and took 98 to 120 seconds on 2026-12-15.
+While working, run only the group you are changing, at one ratio: `PAGESNAP_DPR=2 npm test -- edit`; the groups are `pages`, `layouts`, `edit`, `share` and `modes`.
+A new top-level block in `test/e2e.mjs` starts with `if (want('<group>'))`; the runner reads the group names from there.
 It needs Brave at its default macOS path, or another Chromium passed as `node test/e2e.mjs /path/to/browser` or in `BROWSER`.
 A sandbox that stops the browser from starting fails it with `timed out waiting for browser start`, which is not a test failure.
 The headed, live-tracker and published-receiver runs are listed in `docs/how-to/develop.md`.

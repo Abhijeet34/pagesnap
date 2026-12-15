@@ -180,7 +180,6 @@ export function setupShare(current) {
     sheet.close();
   };
   stopButton.addEventListener('click', close);
-  sheet.querySelector('.close').addEventListener('click', close);
   // Esc closes the dialog natively; sharing stops with it.
   sheet.addEventListener('close', () => end());
   // Leaving the page ends the share; the recipient sees the link as closed.
