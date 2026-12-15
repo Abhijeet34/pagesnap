@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "PageSnap",
+  "name": "PageCensor",
   "version": "0.1.0",
-  "description": "Full page, scrolling, visible, area and window screenshots.",
+  "description": "Full page, area and window screenshots, with redactions that erase what they cover. Nothing is uploaded.",
   "minimum_chrome_version": "128",
   "permissions": ["activeTab", "scripting", "debugger", "desktopCapture", "storage", "alarms"],
   "incognito": "split",
@@ -13,7 +13,7 @@
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "PageSnap",
+    "default_title": "PageCensor",
     "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
   },
   "commands": {

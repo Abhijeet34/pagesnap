@@ -31,7 +31,7 @@ for (const { name, shortcut } of await chrome.commands.getAll()) {
   if (keys) keys.textContent = shortcut;
 }
 
-const ERROR_TITLE = 'PageSnap: ';
+const ERROR_TITLE = 'PageCensor: ';
 const lastError = async () => {
   const title = await chrome.action.getTitle({});
   return title.startsWith(ERROR_TITLE) ? title.slice(ERROR_TITLE.length) : '';
@@ -41,7 +41,7 @@ const missed = await lastError();
 if (missed) {
   showError(missed);
   chrome.action.setBadgeText({ text: '' });
-  chrome.action.setTitle({ title: 'PageSnap' });
+  chrome.action.setTitle({ title: 'PageCensor' });
 }
 
 // A worker that died mid-capture never clears its entry; updates arrive

@@ -2,19 +2,19 @@
 
 A Chromium screenshot extension that captures whole pages and shares them peer to peer, never uploaded.
 
-A screenshot often holds something its recipient should not see, and sharing one usually means uploading it.
-PageSnap captures the full page, an area or a window in Brave, Chrome or Edge, erases what you redact from every copy, and uploads nothing.
+A screenshot often holds something its recipient should not see, and sharing usually means uploading it.
+PageCensor, the extension here, captures the full page, an area or a window in Brave, Chrome or Edge, erases what you redact from every copy, and uploads nothing.
 Share sends it to one person's browser.
 [Limits](#limits) says what it cannot capture or hide.
 
-![PageSnap's share dialog over a captured page of sample invoices, with a one-time link and the 4-digit code the recipient read out](docs/images/share-request.png)
+![PageCensor's share dialog over a captured page of sample invoices, with a one-time link and the 4-digit code the recipient read out](docs/images/share-request.png)
 
 - **Redactions erase pixels**, never blur them, in every copy, download and share.
 - **The whole page in one image**, fixed header shown once.
 - **Full resolution**, PNG, JPG or PDF, up to the browser's 32,767-pixel height limit.
 - **Nothing is uploaded**: an encrypted browser-to-browser link; peer-finding servers see both IP addresses, the time and roughly the size.
 - **A code to catch an impostor**: nothing is sent until you type your recipient's 4 digits.
-- **No dependencies, no build step**: plain JavaScript.
+- **No dependencies, no build step**.
 
 ## Install
 
@@ -26,7 +26,7 @@ git clone https://github.com/Abhijeet34/pagesnap.git
 
 1. Open `brave://extensions` (or `chrome://extensions`, `edge://extensions`) and turn on Developer mode.
 1. Click "Load unpacked" and choose the `pagesnap` folder.
-1. Pin PageSnap to the toolbar.
+1. Pin PageCensor to the toolbar.
 
 To remove it, click Remove on its card on the same page.
 
@@ -48,7 +48,7 @@ Each capture opens in a viewer: Edit (crop, redact, highlight, arrow, box, draw,
 In a window narrower than the capture it also offers Fit or 100% (one image pixel per screen pixel).
 Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20; in a private window they go when it closes.
 
-Files are named by time, site and kind, such as `pagesnap_2026-12-14_05-22-15_github.com_full-page.png`, so a folder of them sorts by date.
+Files are named by time, site and kind, such as `pagecensor_2026-12-14_05-22-15_github.com_full-page.png`, so a folder of them sorts by date.
 
 Share makes a one-time link to send to one person, such as `https://abhijeet34.github.io/pagesnap/#<43 characters>`.
 When they open it, ask for the code on their screen and type it in; a wrong code sends nothing.
@@ -88,7 +88,7 @@ every group passed in 98 s
 
 - [What each capture mode does, and every case where capture falls short](docs/explanation/capture.md)
 - [What a share link guarantees, what it cannot hide, and the page the recipient opens](docs/explanation/sharing.md)
-- [What PageSnap stores, sends and never collects](docs/explanation/privacy.md)
+- [What PageCensor stores, sends and never collects](docs/explanation/privacy.md)
 - [Publish it on the Chrome Web Store](docs/how-to/publish.md)
 - [Run the headless, headed and live-share tests before sending a change](docs/how-to/develop.md)
 

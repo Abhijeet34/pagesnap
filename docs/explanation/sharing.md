@@ -19,7 +19,7 @@ The image goes straight from your open viewer tab to the person who opens it, ov
 A "does it match?" button can be pressed without looking.
 In a [2017 study of 25 people](https://arxiv.org/html/1707.05285) comparing messenger codes remotely, about 40% of mismatched numeric codes were accepted.
 Those codes were longer than 4 digits, so the figure shows the risk rather than measuring it here.
-Typing leaves the comparison to PageSnap, and your side never shows the code it expects.
+Typing leaves the comparison to PageCensor, and your side never shows the code it expects.
 
 ## Quantum computers
 

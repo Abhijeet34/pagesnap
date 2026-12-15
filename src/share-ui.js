@@ -66,7 +66,7 @@ export function setupShare(current) {
       setStatus(s.note || 'Waiting for someone to open the link', { live: true });
     } else if (s.state === 'request') {
       // The sender is usually in another tab, passing the link on.
-      document.title = 'Enter the code: PageSnap';
+      document.title = 'Enter the code: PageCensor';
       pending = s;
       code.value = '';
       codeHint.textContent = '';

@@ -27,7 +27,7 @@ const WIDE = process.env.PAGESNAP_WIDE === '1';
 // the picker is answered by a flag that selects this test's own window by
 // title, so nothing else on screen is ever captured.
 const HEADED = process.env.PAGESNAP_HEADED === '1';
-const WINDOW_TITLE = 'PageSnap window target';
+const WINDOW_TITLE = 'PageCensor window target';
 const W = 1000;
 const H = 700;
 const BANDS = ['#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#00acc1', '#f4511e', '#6d4c41', '#3949ab', '#c0ca33', '#d81b60', '#00897b', '#5e35b1'];
@@ -594,7 +594,7 @@ try {
     const finished = async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#') && !t.url.endsWith('#none'));
     const error = await waitFor(async () => {
       const title = await extensionError();
-      return title !== 'PageSnap' ? title : (await finished()) && 'finished';
+      return title !== 'PageCensor' ? title : (await finished()) && 'finished';
     }, 'capture error', 20_000).catch(() => 'no error reported');
     const viewer = await finished();
     if (viewer && mode === 'full') {
@@ -725,7 +725,7 @@ try {
     await evaluate(viewer, 'document.querySelector(".download").click()');
     const pngName = await fileOf('.png');
     const pngFile = await readFile(join(downloads, pngName));
-    check('file name: product, date, time, site and kind', /^pagesnap_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_127\.0\.0\.1-\d+_visible-area\.png$/.test(pngName), pngName);
+    check('file name: product, date, time, site and kind', /^pagecensor_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_127\.0\.0\.1-\d+_visible-area\.png$/.test(pngName), pngName);
     const phys = pngFile.indexOf('pHYs');
     const dpi = phys > 0 ? pngFile.readUInt32BE(phys + 4) * 0.0254 : 0;
     check('download PNG: says its resolution', Math.abs(dpi - 72 * DPR) < 0.1 && pngFile.readUInt32BE(phys + 13) === crc32(pngFile.subarray(phys, phys + 13)), `${dpi.toFixed(1)} dpi`);
@@ -1390,7 +1390,7 @@ try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: inbox });
     await evaluate(receiver, 'document.querySelector(".result .download").click()');
     const file = await waitFor(async () => (await readdir(inbox)).find((f) => f.endsWith('.png')), 'received download');
-    check('share: the received file is named the same way', /^pagesnap_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_shared\.png$/.test(file), file);
+    check('share: the received file is named the same way', /^pagecensor_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_shared\.png$/.test(file), file);
     const received = createHash('sha256').update(await readFile(join(inbox, file))).digest('hex');
     await rm(inbox, { recursive: true, force: true });
     check('share: received bytes identical to the redacted capture', received === original, `${received.slice(0, 12)} / ${original.slice(0, 12)}`);
@@ -1442,7 +1442,7 @@ try {
     if (!LIVE && !PUBLISHED) {
       const lost = await openReceiver(await openShare());
       await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden'), 'a request', 20_000);
-      check('share: the tab calls the sender back for the code', (await evaluate(sender, 'document.title')) === 'Enter the code: PageSnap');
+      check('share: the tab calls the sender back for the code', (await evaluate(sender, 'document.title')) === 'Enter the code: PageCensor');
       const at = Date.now();
       cdp.send('Page.crash', {}, lost).catch(() => {}); // a killed tab never answers
       const noticed = await waitFor(() => evaluate(sender, 'document.querySelector(".request").hidden && document.querySelector(".share-status").textContent'), 'the sender to notice', 60_000).catch(() => 'still asking for the code');
@@ -1511,7 +1511,7 @@ try {
     await mouse('mousePressed', 100, 100);
     await mouse('mouseMoved', 200, 200);
     await mouse('mouseReleased', 200, 200);
-    const error = await waitFor(async () => { const t = await extensionError(); return t !== 'PageSnap' && t; }, 'the refusal').catch(() => 'no error reported');
+    const error = await waitFor(async () => { const t = await extensionError(); return t !== 'PageCensor' && t; }, 'the refusal').catch(() => 'no error reported');
     check('area while pinch-zoomed: refused with the remedy', /Pinch the page back/.test(error), error);
   }
 
@@ -1552,7 +1552,7 @@ try {
     })()`);
     if (can) {
       await start(cancelling.popupSession);
-      const title = await waitFor(async () => { const t = await extensionError(); return t !== 'PageSnap' && t; }, 'the end').catch(() => 'no error reported');
+      const title = await waitFor(async () => { const t = await extensionError(); return t !== 'PageCensor' && t; }, 'the end').catch(() => 'no error reported');
       const opened = (await targets()).filter((t) => !cancelling.seen.has(t.targetId) && t.url.includes('/src/viewer.html#')).map((t) => t.url.split('#')[1]);
       check('cancelled on the debugging bar: stops there', /cancelled/.test(title) && opened.every((id) => id === 'none'), `${title} viewers opened: ${opened.join(' ') || 'none at all'}`);
     } else console.log('     cancel: this browser gives no way to stand in for the bar');
@@ -1608,7 +1608,7 @@ try {
     await cdp.send('Target.closeTarget', { targetId });
   }
 
-  // Shots expire without PageSnap being opened: an alarm deletes them.
+  // Shots expire without PageCensor being opened: an alarm deletes them.
   if (want('modes')) {
     const { viewer } = await capture('/long', 'visible');
     const due = await evaluate(viewer, 'chrome.alarms.get("prune").then((a) => a && (a.scheduledTime - Date.now()) / 3600000)');

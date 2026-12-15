@@ -1,4 +1,4 @@
-# Test PageSnap
+# Test PageCensor
 
 This guide answers which test run to use before a change and what each one covers; [`AGENTS.md`](../../AGENTS.md) holds the rules a change is held to.
 

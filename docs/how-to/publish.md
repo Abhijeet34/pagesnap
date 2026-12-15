@@ -6,7 +6,9 @@ The account, the name and the final click are the maintainer's.
 ## Before you start
 
 - A Chrome Web Store developer account: a one-time fee, and two-step verification on the Google account.
-- A name. Several screenshot extensions are already called PageSnap; change `name` in `manifest.json` if you pick another.
+- The name, PageCensor, still free: search it in the store and in the [United States trademark register](https://tmsearch.uspto.gov/).
+  Both had no match on 2026-12-15; at least five store listings use the earlier name, PageSnap.
+  No other country's register has been searched.
 - A higher `version` in `manifest.json` than the last upload.
 
 ## Steps
@@ -14,7 +16,7 @@ The account, the name and the final click are the maintainer's.
 1. Run `npm test`, then build the package from the commit, which leaves out tests and documents:
 
    ```sh
-   git archive --format=zip -o ~/Downloads/pagesnap.zip HEAD manifest.json LICENSE src share icons
+   git archive --format=zip -o ~/Downloads/pagecensor.zip HEAD manifest.json LICENSE src share icons
    ```
 
 1. Upload it in the [developer dashboard](https://chrome.google.com/webstore/devconsole), with `docs/images/store.png` (1280x800) as the screenshot.

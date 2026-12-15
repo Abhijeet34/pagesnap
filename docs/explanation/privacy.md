@@ -1,8 +1,8 @@
 # Privacy
 
-This page answers what PageSnap stores, what it sends and to whom; it is also the privacy policy for a store listing.
+This page answers what PageCensor stores, what it sends and to whom; it is also the privacy policy for a store listing.
 
-PageSnap has no account, no analytics and no server of its own.
+PageCensor has no account, no analytics and no server of its own.
 Its maintainer receives nothing from it.
 
 ## What stays in your browser
@@ -27,7 +27,7 @@ The recipient's page is on GitHub Pages, so GitHub sees that the page was opened
 
 ## What it can read
 
-PageSnap reads a page only when you start a capture on it, through the toolbar button or a shortcut.
+PageCensor reads a page only when you start a capture on it, through the toolbar button or a shortcut.
 It sells, transfers and uses nothing for advertising, credit or any purpose but taking the screenshot you asked for.
 
 Questions go where [SUPPORT.md](../../SUPPORT.md) says.

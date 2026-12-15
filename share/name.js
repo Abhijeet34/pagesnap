@@ -1,5 +1,5 @@
-// One pattern for every file PageSnap saves, on both ends of a share:
-//   pagesnap_2026-12-14_05-22-15_github.com_full-page.png
+// One pattern for every file PageCensor saves, on both ends of a share:
+//   pagecensor_2026-12-14_05-22-15_github.com_full-page.png
 // Local time, largest unit first, so a folder sorted by name is in order.
 // "_" separates the parts and "-" the words inside one, and nothing needs
 // quoting in a shell or escaping in a URL. The page's title stays out: it has
@@ -9,7 +9,7 @@ export function fileName({ at, site = '', kind, ext }) {
   const two = (n) => String(n).padStart(2, '0');
   const date = [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join('-');
   const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join('-');
-  return `${['pagesnap', date, time, site, kind].filter(Boolean).join('_')}.${ext}`;
+  return `${['pagecensor', date, time, site, kind].filter(Boolean).join('_')}.${ext}`;
 }
 
 // The page's host, or what stands in for one. Hosts are ASCII already.

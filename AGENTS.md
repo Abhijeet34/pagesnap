@@ -1,6 +1,7 @@
 # pagesnap
 
-PageSnap is a Manifest V3 extension for Chromium browsers: `manifest.json` declares it, `src/` holds all of its code as plain JavaScript, HTML and CSS, and nothing is compiled or bundled.
+PageCensor is a Manifest V3 extension for Chromium browsers: `manifest.json` declares it, `src/` holds all of its code as plain JavaScript, HTML and CSS, and nothing is compiled or bundled.
+The product is PageCensor wherever a user reads it; `pagesnap` stays as the repository, its Pages address, the database in `src/store.js` and the share protocol's labels in `share/p2p.js`, because changing those breaks links, stored shots or shares between versions.
 `share/` is the receiver page a share link opens; `.github/workflows/pages.yml` publishes only that folder to GitHub Pages, and `RECEIVER_URL` in `src/config.js` points at it.
 `docs/explanation/capture.md` owns what each capture mode does and its known limits, and `docs/explanation/sharing.md` the share link's guarantees; read those before changing capture or sharing.
 

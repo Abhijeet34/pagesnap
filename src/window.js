@@ -5,7 +5,7 @@ import { putShot } from './store.js';
 // the page the user was on, not this extension page.
 const status = document.querySelector('[role=status]');
 
-// The tab the capture was started from; opening PageSnap granted access to it.
+// The tab the capture was started from; opening PageCensor granted access to it.
 const tabId = Number(location.hash.slice(1));
 const inTab = async (func) => {
   // Best effort: a page extensions cannot run in is captured with its bars.

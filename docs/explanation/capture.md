@@ -14,12 +14,12 @@ The service worker `src/background.js` runs every capture, `src/page.js` is inje
 
 A stitched full-page capture that never shows the browser's debugging bar is available as a shortcut you can assign at `brave://extensions/shortcuts`.
 
-Scrollbars never appear, except in Window or screen captures of anything but the tab PageSnap was opened on.
+Scrollbars never appear, except in Window or screen captures of anything but the tab PageCensor was opened on.
 The window's own is cropped off, and those inside the page turn transparent for the capture but keep their room, so no text moves.
 Every image is sRGB, whatever display it came from, so its colours look the same in apps that ignore colour profiles; colours only a wide-gamut display can show are brought into range.
 It also records its scale, 144 dpi from a 2x display, so other apps open it at the size it had on screen.
 Browser zoom keeps its full resolution: a page at 125% gives 1.25 times the pixels.
-In a private window PageSnap runs separately, and its shots live in that window's memory instead of on disk.
+In a private window PageCensor runs separately, and its shots live in that window's memory instead of on disk.
 
 ## Marking up
 
@@ -54,7 +54,7 @@ A PDF page cannot be longer than 200 inches, so a longer capture is scaled down 
 ## A picture, not a recording
 
 Window or screen also saves a still PNG.
-Chrome offers extensions a screen only as a video stream, so PageSnap opens one, keeps a single frame and closes it.
+Chrome offers extensions a screen only as a video stream, so PageCensor opens one, keeps a single frame and closes it.
 That has two costs: colour edges are slightly softer than in the other modes, because video stores colour at lower detail, and on a whole screen the browser's own "sharing your screen" bar is in the picture.
 For a web page, Visible area or Full page is always the sharper choice.
 
@@ -67,6 +67,6 @@ For a web page, Visible area or Full page is always the sharper choice.
 - Pages taller than 32767 px, or above 268M pixels, are scaled down to fit Chromium's canvas limit. A page that keeps growing while it is captured (infinite feeds) is cut off at that limit, and the viewer says so.
 - Content that lives entirely inside an `<iframe>` is captured only as far as the visible part of the frame.
 - Browser pages (`brave://`, `chrome://`) allow Visible area and Window or screen only, scrollbars included.
-- A page magnified by pinching cannot be captured by scrolling or with Select area, because only the magnified part is on screen; PageSnap asks for the pinch to be undone.
+- A page magnified by pinching cannot be captured by scrolling or with Select area, because only the magnified part is on screen; PageCensor asks for the pinch to be undone.
 - Images near the end of a page longer than 60 screens may not have loaded in Full page; the viewer says so.
 - Window or screen on macOS needs the browser allowed under System Settings > Privacy & Security > Screen Recording.
