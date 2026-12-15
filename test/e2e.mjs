@@ -233,11 +233,14 @@ tracker.on('upgrade', (req, socket) => {
       if (msg.answer) {
         swarm.get(msg.to_peer_id)?.({ action: 'announce', info_hash: msg.info_hash, peer_id: msg.peer_id, offer_id: msg.offer_id, answer: msg.answer });
       }
-      for (const offer of msg.offers ?? []) {
-        for (const [peer, deliver] of swarm) {
-          if (peer !== msg.peer_id) deliver({ action: 'announce', info_hash: msg.info_hash, peer_id: msg.peer_id, offer_id: offer.offer_id, offer: offer.offer });
-        }
-      }
+      // One offer to one peer, as the public trackers do, though they pick at
+      // random: here the latest arrivals come first, so a recipient's offer
+      // reaches the sender only if there are enough to go round.
+      const others = [...swarm].filter(([peer]) => peer !== msg.peer_id).reverse().slice(0, msg.numwant);
+      others.forEach(([, deliver], i) => {
+        const offer = msg.offers?.[i];
+        if (offer) deliver({ action: 'announce', info_hash: msg.info_hash, peer_id: msg.peer_id, offer_id: offer.offer_id, offer: offer.offer });
+      });
     }
   });
   socket.on('error', () => {}); // a browser closing its tab drops the socket

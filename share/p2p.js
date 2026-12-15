@@ -37,6 +37,9 @@ const CONNECT_MS = 20_000;
 // Live connections the sender keeps at once; offers past this wait for a slot.
 const MAX_PEERS = 8;
 const RECONNECT_MS = [3000, 10_000, 30_000];
+// A tracker hands each offer to one peer of its choosing, and other recipients
+// are peers too, so the same offer goes out this many times to reach the sender.
+const OFFER_COPIES = 5;
 // A recipient that has not revealed its nonce by now is stalling the queue.
 const REVEAL_MS = 15_000;
 // How long a recipient waits for a sender to answer at all.
@@ -450,7 +453,8 @@ export async function receive({ secret, onState }) {
     if (pc || done) return peer.close();
     const id = randomId();
     offers.set(id, peer);
-    signal.send({ numwant: 1, left: 1, event: 'started', offers: [{ offer_id: id, offer: { type: 'offer', sdp: await sealSdp(keys.signal, peer.localDescription.sdp, `offer:${id}`) } }] });
+    const sealed = { offer_id: id, offer: { type: 'offer', sdp: await sealSdp(keys.signal, peer.localDescription.sdp, `offer:${id}`) } };
+    signal.send({ numwant: OFFER_COPIES, left: 1, event: 'started', offers: Array(OFFER_COPIES).fill(sealed) });
   }
 
   function handle(peer, channel, nonce) {
