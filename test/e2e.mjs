@@ -1822,7 +1822,7 @@ try {
   // A page that will not scroll further says so instead of looking complete.
   if (want('modes')) {
     const { viewer } = await capture('/stuck', 'scroll');
-    const detail = await evaluate(viewer, 'document.querySelector(".meta p").textContent');
+    const detail = await waitFor(() => evaluate(viewer, 'document.querySelector(".meta p")?.textContent'), 'details');
     check('scroll: a stalled page is marked as stopped early', detail.includes('Stopped early'), detail);
   }
 
