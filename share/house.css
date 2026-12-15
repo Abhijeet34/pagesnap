@@ -1,5 +1,4 @@
-/* The part of the Halderworks design system this product uses: its names and
-   its values, from exports/variables.css, so nothing here is chosen by hand.
+/* pagesnap's design tokens: every colour, size and face the product uses.
    Shared by the extension and the receiver page. */
 @font-face {
   font-family: Archivo;
