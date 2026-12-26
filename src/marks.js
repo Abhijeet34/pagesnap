@@ -1,4 +1,3 @@
-import { solidCover } from '../share/cover.js';
 import { withScale } from './png.js';
 
 // Drawing only. A mark is { kind, from, to, points, text, size, angle, color, opacity, base }
@@ -14,7 +13,7 @@ const DISC = 28;
 const CELL = 8;
 
 const measure = new OffscreenCanvas(1, 1).getContext('2d');
-const font = (scale) => `600 ${FONT * scale}px Archivo, sans-serif`;
+const font = (scale) => `600 ${FONT * scale}px system-ui, sans-serif`;
 
 // Whole pixels, outwards, so no sliver of what a cover hides shows at an edge.
 const outwards = (points, pad = 0) => {
@@ -145,7 +144,7 @@ function ring(source, mark, { width, height }) {
   return strips;
 }
 
-// The commonest colour around a cover: the page behind it. Pixels under any
+// The commonest colour around a cover or a highlight: the page behind it. Pixels under any
 // other cover, or cropped away, are left out, so a tile never takes its shade
 // from something hidden.
 export function surround(source, mark, marks, size) {
@@ -167,6 +166,27 @@ export function surround(source, mark, marks, size) {
   return [best >> 16, best >> 8 & 255, best & 255];
 }
 
+// 0 to 1, always the same for the same cell.
+const scatter = (x, y) => {
+  let n = Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263);
+  n = Math.imul(n ^ n >>> 13, 1274126177);
+  return ((n ^ n >>> 16) >>> 0) / 2 ** 32;
+};
+
+// Every pixel solid, in one of the colours given; it repeats after 32 cells.
+function solidCover(ctx, colors, cell) {
+  const side = 32;
+  const tile = new OffscreenCanvas(side * cell, side * cell);
+  const own = tile.getContext('2d', { alpha: false });
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      own.fillStyle = colors[Math.floor(scatter(x, y) * colors.length)];
+      own.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+  return ctx.createPattern(tile, 'repeat');
+}
+
 // What a redaction covers is replaced, whatever its opacity: every pixel is
 // written solid, and opacity only sets how far the mosaic stands out from the
 // page colour around it. It is a fixed pattern, never the picture's own pixels
@@ -175,8 +195,8 @@ export function surround(source, mark, marks, size) {
 function tile(ctx, { base, opacity }, { x, y, w, h }, scale) {
   // Even at its faintest a reader can tell that something was taken out.
   const strength = 0.4 + 0.6 * opacity;
-  const light = base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114 > 128;
-  const shades = [0.12, 0.18, 0.24, 0.3].map((by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * strength)).join(' ')})`);
+  const light = isLight(base);
+  const shades = [0.16, 0.2, 0.24, 0.28].map((by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * strength)).join(' ')})`);
   // From its own corner, so it moves with the mark; not smoothed, so no edge of
   // a cell is a colour of its own.
   ctx.translate(x, y);
@@ -207,18 +227,22 @@ function arrow({ from: [x0, y0], to: [x1, y1] }, scale) {
 // How much of the picture a mark lets through; a redaction, none.
 export const alphaOf = (mark) => (mark.kind === 'redact' ? 1 : mark.opacity);
 
-// A highlighter darkens the paper, never the ink, so the text stays sharp.
-export const blendOf = (mark) => (mark.kind === 'highlight' ? 'multiply' : 'normal');
+const isLight = ([r, g, b]) => r * 0.299 + g * 0.587 + b * 0.114 > 128;
+
+// A highlighter colours the paper, never the ink, so the text stays sharp: it
+// darkens a light page and lights up a dark one.
+export const blendOf = (mark) => (mark.kind !== 'highlight' ? 'normal' : isLight(mark.base ?? [255, 255, 255]) ? 'multiply' : 'screen');
 
 function shape(ctx, mark, scale) {
   if (mark.kind === 'highlight') {
     const { x, y, w, h } = outwards([mark.from, mark.to]);
-    ctx.fillStyle = mark.color;
+    // Deep enough on a dark page for its pale text.
+    ctx.fillStyle = blendOf(mark) === 'screen' ? `color-mix(in oklab, ${mark.color} 45%, black)` : mark.color;
     ctx.fillRect(x, y, w, h);
     return;
   }
-  // A pale edge under the colour keeps a mark legible on any page.
-  const halo = '#fff';
+  // An edge the other way from the colour keeps a mark legible on any page.
+  const halo = Number(/^oklch\(([\d.]+)/.exec(mark.color)?.[1]) > 0.8 ? '#000' : '#fff';
   ctx.fillStyle = ctx.strokeStyle = halo;
   scale *= sizeOf(mark);
   if (mark.kind === 'text') {
@@ -325,7 +349,7 @@ export async function flatten({ blob, scale: saved }, marks) {
     ctx.save();
     ctx.globalAlpha = alphaOf(mark);
     // Canvas calls the plain mode source-over.
-    if (blendOf(mark) === 'multiply') ctx.globalCompositeOperation = 'multiply';
+    if (blendOf(mark) !== 'normal') ctx.globalCompositeOperation = blendOf(mark);
     ctx.drawImage(apart, x, y);
     ctx.restore();
   }

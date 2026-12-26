@@ -1,4 +1,3 @@
-import { paintCover } from '../share/cover.js';
 import { clearError, explain } from './errors.js';
 import { arrowKeys } from './menu.js';
 import { armArea } from './store.js';
@@ -10,11 +9,6 @@ const label = panel.querySelector('.progress-label');
 const value = panel.querySelector('.progress-value');
 const bar = panel.querySelector('.bar');
 const fill = panel.querySelector('.fill');
-const cover = document.querySelector('.cover');
-
-// Thinning out from the right, and lifted as a capture proceeds.
-const paint = (done) => paintCover(cover, (x) => (x * 1.6 - 0.6) * (1 - done));
-paint(0);
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const key = `progress:${tab?.id}`;
@@ -25,7 +19,6 @@ function busy(on) {
 
 function idle() {
   panel.hidden = true;
-  paint(0);
   busy(false);
 }
 
@@ -67,7 +60,6 @@ function render(state) {
   label.textContent = state.label;
   const known = typeof state.value === 'number';
   panel.classList.toggle('indeterminate', !known);
-  paint(state.value ?? 0);
   value.textContent = known ? `${Math.round(state.value * 100)}%` : '';
   fill.style.transform = known ? `scaleX(${state.value})` : '';
   if (known) bar.setAttribute('aria-valuenow', String(Math.round(state.value * 100)));

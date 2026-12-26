@@ -30,7 +30,7 @@ The headed, live-server and published-receiver runs are listed in `docs/how-to/d
 - The tracker and relays are named in `share/p2p.js`, `share/index.html` and `manifest.json`; change all three together, or the test refuses to start.
 - Workflow actions stay pinned to full commits, as `pages.yml` does, so a moved tag cannot change what is published.
 - `LICENSE` is MIT with the holder line `Copyright (c) 2026 Abhijeet`; never edit it.
-- Colours, sizes and type come from `share/house.css`, the house design system's own names and values; icons are Lucide's, used as drawn. Never add a hand-picked value or a hand-drawn icon.
+- Colours, sizes and type come from `share/tokens.css`, the product's own set: solid black bars, a mid grey ground, no decorative outlines, the system typeface. Never add a value outside it; icons are Lucide's, used as drawn, and only where words do not fit.
 - Every way an image leaves the viewer goes through `current()` from `src/markup.js`, and the picture on show is that same file once editing ends, so no copy can miss a redaction.
-- A redaction writes every pixel it covers solid, whatever its opacity (`tile` in `src/marks.js`), with the fixed pattern of `share/cover.js`; never blur, never make its own pixels coarse, and never let what is under it through.
+- A redaction writes every pixel it covers solid, whatever its opacity (`tile` in `src/marks.js`), in a fixed pattern; never blur, never make its own pixels coarse, and never let what is under it through.
 - The Lucide icons keep their ISC licence in `icons/LUCIDE-LICENSE`.

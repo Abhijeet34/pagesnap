@@ -877,7 +877,7 @@ try {
     const onShow = (points) => evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), ${JSON.stringify(points)}); })()`);
     const near = (a, b, by = 4) => [0, 2, 4].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= by);
     // The four shades a redaction may be made of, on a page this colour.
-    const coverOn = (page, opacity = 1) => [0.12, 0.18, 0.24, 0.3].map((by) => {
+    const coverOn = (page, opacity = 1) => [0.16, 0.2, 0.24, 0.28].map((by) => {
       const base = [1, 3, 5].map((i) => parseInt(page.slice(i, i + 2), 16));
       const to = base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114 > 128 ? 0 : 255;
       return base.map((v) => Math.round(v + (to - v) * by * (0.4 + 0.6 * opacity)).toString(16).padStart(2, '0')).join('');
@@ -892,21 +892,22 @@ try {
     const before = await saved('png', all);
 
     await open();
+    // The middle of every cell, first over something else: the same shades in
+    // the same places say nothing about what is under them.
+    const cells = Array.from({ length: 12 * 16 }, (_, i) => [104 + (i % 12) * 8, 14 + Math.floor(i / 12) * 8]);
+    await drag(500, 200, 600, 330);
+    const elsewhere = await saved('png', cells.map(([x, y]) => [x + 400, y + 190]));
+    await click('.undo');
     await drag(100, 10, 200, 140);
     const solid = await saved('png', all);
     const around = BANDS.find((c) => coverOn(c).includes(solid[0])) ?? BANDS[0];
     // All over it, edges too, not only at a few points.
     const everywhere = Array.from({ length: 40 * 52 }, (_, i) => [100 + (i % 40) * 2.5, 10 + Math.floor(i / 40) * 2.5]);
-    const pattern = await saved('png', everywhere);
-    const stray = pattern.filter((c) => !coverOn(around).includes(c));
+    const stray = (await saved('png', everywhere)).filter((c) => !coverOn(around).includes(c));
     check('redact: only the shades of its own pattern, nothing of what it covers', !stray.length, `${stray.length} of ${everywhere.length}: ${stray.slice(0, 5).join(' ')}`);
-    // The same shades in the same places over something else, so they say
-    // nothing about what is under them.
-    await drag(500, 200, 600, 330);
-    const elsewhere = await saved('png', everywhere.map(([x, y]) => [x + 400, y + 190]));
-    const alike = elsewhere.filter((c, i) => covered(c) && coverOn(BANDS[0]).indexOf(c) === coverOn(around).indexOf(pattern[i])).length;
-    check('redact: the pattern does not depend on what it covers', alike === everywhere.length, `${alike} of ${everywhere.length} the same`);
-    await click('.undo');
+    const here = await saved('png', cells);
+    const alike = elsewhere.filter((c, i) => covered(c) && coverOn(BANDS[0]).indexOf(c) === coverOn(around).indexOf(here[i])).length;
+    check('redact: the pattern does not depend on what it covers', alike === cells.length, `${alike} of ${cells.length} the same`);
     check('redact: untouched outside it', solid.slice(inside.length).join() === before.slice(inside.length).join());
     const jpg = await saved('jpeg', inside);
     check('redact: JPG too', jpg.every((c, i) => near(c, solid[i], 12)), jpg.join(' '));
@@ -939,6 +940,14 @@ try {
     const blue = BANDS[0].slice(1);
     check('mark up: arrow, box and drawing are in the file, in the chosen colour', drawn.arrow === drawn.box && near(drawn.box, drawn.draw) && drawn.arrow !== blue, JSON.stringify(drawn));
     check('mark up: a highlight lets the page through', drawn.highlight !== blue && drawn.highlight !== drawn.arrow, drawn.highlight);
+    // The page's header is dark, where darkening alone would show nothing.
+    const [dark] = await saved('png', [[350, 30]]);
+    await click('[data-tool="highlight"]');
+    await drag(300, 20, 400, 40);
+    const [lit] = await saved('png', [[350, 30]]);
+    const light = (c) => [0, 2, 4].reduce((sum, i) => sum + parseInt(c.slice(i, i + 2), 16), 0);
+    check('mark up: a highlight shows on a dark page too', light(lit) > light(dark) + 60, `${dark} to ${lit}`);
+    await click('.undo');
 
     await click('[data-tool="text"]');
     await drag(300, 100, 300, 100);
@@ -1383,7 +1392,7 @@ try {
     await click('[data-tool="box"]');
     await drag(300, 60, 400, 120);
     const [red] = await saved('png', [[300, 90]]);
-    await click('[data-color="green-9"]');
+    await click('[data-color="green"]');
     const [green] = await saved('png', [[300, 90]]);
     await slide(40);
     const [pale] = await saved('png', [[300, 90]]);
@@ -1550,7 +1559,7 @@ try {
     const enter = (code) => evaluate(sender, `document.querySelector(".sheet .code").value = "${code}"; document.querySelector(".sheet .send").click()`);
     await enter(receiverCode === '0000' ? '0001' : '0000');
     await sleep(1000);
-    check('share: a wrong code sends nothing and says so', await evaluate(receiver, 'document.querySelector(".bar").hidden && document.querySelector(".result").hidden') && await evaluate(sender, 'document.querySelector(".code-hint").textContent.startsWith("That is not the code")'));
+    check('share: a wrong code sends nothing and says so', await evaluate(receiver, '!document.querySelector(".code-block").hidden && document.querySelector(".result").hidden') && await evaluate(sender, 'document.querySelector(".code-hint").textContent.startsWith("That is not the code")'));
     await shoot(sender, 'share-request');
     await shoot(receiver, 'receiver-code');
     await enter(receiverCode);
@@ -1570,7 +1579,6 @@ try {
     await shoot(receiver, 'receiver-result');
     const room = await waitFor(() => evaluate(receiver, '(({ naturalWidth: n, width }) => width > 1 && [width, Math.min(n / devicePixelRatio, innerWidth - 120)])(document.querySelector(".result img"))'), 'received picture');
     check('share: the recipient sees the picture as large as their window allows', room[0] >= room[1], `${room[0]} css px of ${room[1]}`);
-    for (const [page, name] of [[sender, 'viewer'], [receiver, 'receiver page']]) check(`${name}: set in the house typeface`, await evaluate(page, 'document.fonts.ready.then(() => [...document.fonts].some((f) => f.family === "Archivo" && f.status === "loaded"))'));
     check('share: link is one-time', (await evaluate(sender, 'document.querySelector(".sheet .link").value')) === '');
     const plain = relayed.filter((m) => /v=0|a=fingerprint|a=candidate/.test(JSON.stringify(m)));
     if (!LIVE) check('share: tracker never saw a readable connection offer', relayed.some((m) => m.offers?.length) && plain.length === 0, `${relayed.length} messages, ${plain.length} readable`);
@@ -1602,7 +1610,7 @@ try {
     // for the receiver's own verdict instead.
     const keyless = await waitFor(() => evaluate(bare, '(h => h && h !== "Receiving a screenshot" && h)(document.querySelector("h1")?.textContent)'), 'keyless page')
       .catch(() => evaluate(bare, 'document.querySelector("h1")?.textContent'));
-    check('share: a link without its key says so', keyless === 'This link has no key', keyless);
+    check('share: a link without its key says so', keyless === 'This link is incomplete', keyless);
     await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
     const old = await openReceiver(link.replace(/#.*/, `#${'A'.repeat(22)}`));
     await sleep(500);

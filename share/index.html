@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Nothing but this page's own files and the introduction servers; the image
        arrives over WebRTC and is shown from a blob: URL. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://tracker.openwebtorrent.com wss://relay.snort.social wss://relay.primal.net wss://relay.nostr.net; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://tracker.openwebtorrent.com wss://relay.snort.social wss://relay.primal.net wss://relay.nostr.net; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <title>Shared screenshot</title>
@@ -16,10 +16,9 @@
   <main>
     <header class="brand"><img src="icon.svg" alt="" width="20" height="20"><span>PageCensor</span></header>
     <section aria-live="polite">
-      <h1>Receiving a screenshot</h1>
-      <p class="status">Connecting to the sender…</p>
       <div class="covered">
-        <canvas class="cover" aria-hidden="true"></canvas>
+        <h1>Receiving a screenshot</h1>
+        <p class="status">Connecting to the sender…</p>
         <div class="code-block" hidden>
           <div class="code"></div>
           <p>Give this code to the person who sent you the link. They type it in to send the image.</p>

@@ -14,11 +14,11 @@
   root.innerHTML = `
     <style>
       .shade { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); }
-      .box { position: fixed; display: none; outline: 1px solid #fff; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35); }
-      .size { position: fixed; display: none; font: 12px/1 system-ui, sans-serif; color: #fff;
-        background: rgb(0 0 0 / 0.75); padding: 4px 6px; border-radius: 4px; pointer-events: none; }
-      .hint { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); font: 13px/1.4 system-ui, sans-serif;
-        color: #fff; background: rgb(0 0 0 / 0.75); padding: 6px 10px; border-radius: 6px; pointer-events: none; }
+      .box { position: fixed; display: none; outline: 2px solid #fff; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35); }
+      .size { position: fixed; display: none; font: 600 13px/1 system-ui, sans-serif; color: #fff;
+        background: #0f0e0c; padding: 6px 8px; font-variant-numeric: tabular-nums; pointer-events: none; }
+      .hint { position: fixed; top: 0; left: 0; font: 600 17px/1.4 system-ui, sans-serif;
+        color: #fff; background: #0f0e0c; padding: 14px 16px; pointer-events: none; }
     </style>
     <div class="shade"></div><div class="box"></div><div class="size"></div>
     <div class="hint">Drag to select an area. Esc to cancel.</div>`;
@@ -81,7 +81,7 @@
     rect = { x, y, w, h };
     Object.assign(box.style, { display: 'block', left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
     size.textContent = `${Math.round(w)} × ${Math.round(h)}`;
-    Object.assign(size.style, { display: 'block', left: `${x}px`, top: `${Math.max(0, y - 24)}px` });
+    Object.assign(size.style, { display: 'block', left: `${x}px`, top: `${Math.max(0, y - 27)}px` });
   });
 
   host.addEventListener('pointerup', async (e) => {

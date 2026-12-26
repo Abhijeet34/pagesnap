@@ -68,7 +68,7 @@ export function setupMarkup(shot, img, onPicture, save) {
   let color = liked('color', colors);
   let size = Number(liked('size', sizes));
 
-  const ink = (name) => getComputedStyle(colors).getPropertyValue(`--hw-${name}`).trim();
+  const ink = (name) => getComputedStyle(colors).getPropertyValue(`--${name}`).trim();
   const shadeOf = (kind, name) => ink(kind === 'highlight' ? `${name}-tint` : name);
   const subject = () => selected?.kind ?? tool;
   const group = (kind = subject()) => (kind in level ? kind : 'rest');
@@ -183,6 +183,8 @@ export function setupMarkup(shot, img, onPicture, save) {
     for (const button of colors.children) button.setAttribute('aria-pressed', String(button.dataset.color === (selected?.name ?? color)));
     for (const button of sizes.children) button.setAttribute('aria-pressed', String(Number(button.dataset.size) === (selected ? sizeOf(selected) : size)));
     sizes.hidden = !SIZED.includes(subject());
+    // The picked tool is the colour it draws with.
+    strip.dataset.ink = colors.querySelector('[aria-pressed="true"]')?.dataset.color;
     colors.hidden = ['redact', 'select', 'crop'].includes(subject());
     const value = Math.round((selected?.opacity ?? level[group()]) * 100);
     opacity.value = value;
@@ -221,13 +223,14 @@ export function setupMarkup(shot, img, onPicture, save) {
     // Steps count up from 1, whichever was taken out.
     let count = 0;
     amend((mark) => (mark.kind !== 'step' || mark.text === String(++count) ? mark : { ...mark, text: String(count) }));
-    // What a tile's shade depends on.
-    const matters = (m) => m.kind === 'redact' || m.kind === 'crop';
+    // These take after the page around them, as far as it is still on show.
+    const onPage = (m) => m.kind === 'redact' || m.kind === 'highlight';
+    const matters = (m) => onPage(m) || m.kind === 'crop';
     const covers = next.filter(matters);
     const before = marks.filter(matters);
     if (covers.length !== before.length || covers.some((m, i) => m !== before[i])) {
       amend((mark) => {
-        if (mark.kind !== 'redact') return mark;
+        if (!onPage(mark)) return mark;
         const base = surround(img, mark, covers, shot);
         return String(base) === String(mark.base) ? mark : { ...mark, base };
       });
@@ -661,9 +664,7 @@ export function setupMarkup(shot, img, onPicture, save) {
 
   // Marks kept from before a reload are drawn in before anything is shown. If
   // that fails, the capture comes up only with them over it.
-  // The font first, as the text would otherwise be drawn in another one.
-  const font = marks.some((m) => m.kind === 'text') ? document.fonts.load('600 20px Archivo').catch(() => {}) : null; // best effort: text is still text
-  turning = Promise.resolve(font).then(showResult).catch((e) => {
+  turning = showResult().catch((e) => {
     console.error(e);
     return setOn(true);
   });

@@ -1,4 +1,3 @@
-import { paintCover } from './cover.js';
 import { fileName } from './name.js';
 import { isSecret, receive } from './p2p.js';
 
@@ -7,7 +6,6 @@ const status = document.querySelector('.status');
 const codeBlock = document.querySelector('.code-block');
 const code = document.querySelector('.code');
 const covered = document.querySelector('.covered');
-const cover = covered.querySelector('.cover');
 const result = document.querySelector('.result');
 
 const secret = location.hash.slice(1);
@@ -16,15 +14,11 @@ const secret = location.hash.slice(1);
 // link stops working once used, stopped or expired.
 history.replaceState(null, '', location.pathname + location.search);
 
-// What is coming stays covered, and is uncovered as it arrives.
-let arrived = 0;
-const paint = () => paintCover(cover, () => 1 - arrived);
-new ResizeObserver(paint).observe(cover);
-
 function fail(heading, text) {
   title.textContent = heading;
   status.textContent = text;
-  covered.hidden = true;
+  codeBlock.hidden = true;
+  covered.style.setProperty('--arrived', 0);
 }
 
 // The key is gone from the address bar by now, so a reload or a trip back
@@ -33,8 +27,6 @@ const revisited = ['reload', 'back_forward'].includes(performance.getEntriesByTy
 
 if (revisited && !secret) {
   fail('This page was reloaded', 'Reloading drops the link’s key. Open the original link again.');
-} else if (!secret) {
-  fail('This link has no key', 'The part after # is missing. Ask the sender to copy the whole link again.');
 } else if (!isSecret(secret)) {
   fail('This link is incomplete', 'Ask the sender to copy the whole link again.');
 } else {
@@ -51,12 +43,11 @@ if (revisited && !secret) {
         status.textContent = 'Connected. Waiting for the sender to enter the code.';
       } else if (s.state === 'receiving') {
         codeBlock.hidden = true;
-        arrived = s.value;
-        paint();
+        covered.style.setProperty('--arrived', s.value);
         status.textContent = `Receiving ${Math.round(s.value * 100)}%`;
       } else if (s.state === 'received') {
         const url = URL.createObjectURL(s.blob);
-        covered.hidden = true;
+        covered.classList.add('open');
         title.textContent = 'Screenshot received';
         status.textContent = `Code ${s.code}. Download it to keep it; closing this tab discards it.`;
         const img = result.querySelector('img');

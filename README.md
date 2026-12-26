@@ -102,4 +102,3 @@ every group passed in 98 s
 
 MIT; see [LICENSE](LICENSE).
 Every icon is from [Lucide](https://lucide.dev) 0.460.0, ISC licence (`icons/LUCIDE-LICENSE`).
-The typeface is Archivo, SIL Open Font License 1.1 (`share/fonts/OFL.txt`).
