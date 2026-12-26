@@ -30,7 +30,7 @@ if (!shot) {
   heading.textContent = 'Screenshot not found';
   img.replaceWith(Object.assign(document.createElement('p'), {
     className: 'empty',
-    textContent: 'Screenshots are kept for 24 hours. Take a new one from the toolbar.',
+    textContent: 'Screenshots are kept for 24 hours, and only the last 20. Take a new one from the toolbar.',
   }));
 } else {
   const named = (ext) => fileName({ at: shot.created, site: siteOf(shot.url), kind: KINDS[shot.mode], ext });
@@ -62,12 +62,17 @@ if (!shot) {
   };
   new ResizeObserver(size).observe(stage);
   watchRatio();
-  const setActual = (on) => {
+  // What is at `x`, `y` in the window stays there.
+  const setActual = (on, x = innerWidth / 2, y = innerHeight / 2) => {
+    const before = img.getBoundingClientRect();
     stage.classList.toggle('actual', on);
+    const after = img.getBoundingClientRect();
+    const grown = after.width / before.width;
+    scrollBy(after.left - x + (x - before.left) * grown, after.top - y + (y - before.top) * grown);
     for (const button of zoom.children) button.setAttribute('aria-pressed', String((button.dataset.zoom === 'actual') === on));
   };
   zoom.addEventListener('click', (e) => { if (e.target.dataset.zoom) setActual(e.target.dataset.zoom === 'actual'); });
-  img.addEventListener('click', () => { if (!zoom.hidden) setActual(!stage.classList.contains('actual')); });
+  img.addEventListener('click', (e) => { if (!zoom.hidden) setActual(!stage.classList.contains('actual'), e.clientX, e.clientY); });
 
   // What just happened, at any window width and to screen readers too.
   const said = document.querySelector('.said');
@@ -77,6 +82,15 @@ if (!shot) {
     said.textContent = text;
     said.classList.toggle('error', error);
     if (text && !stay) fading = setTimeout(() => say(''), error ? 6000 : 2000);
+  };
+  const during = async (text, job) => {
+    const slow = setTimeout(() => say(text, { stay: true }), 300);
+    try {
+      return await job();
+    } finally {
+      clearTimeout(slow);
+      if (said.textContent === text) say('');
+    }
   };
   // One at a time, or two exports of a large capture would double the memory.
   // A press meanwhile waits its turn, as the picture may have been edited since.
@@ -146,7 +160,7 @@ if (!shot) {
     if (picture.drafting) return;
     ({ width } = picture);
     size();
-  }, keep);
+  }, keep, during);
 
   tabs.onmessage = ({ data }) => replace(data);
 
@@ -198,16 +212,16 @@ if (!shot) {
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
     // Inside the share dialog the keys keep their usual meaning, so the link
     // field copies its text.
-    if (e.target.closest?.('dialog, input:not([type="range"])')) return;
+    if (e.target.closest?.('dialog')) return;
     const key = e.key.toLowerCase();
     if (key === 's') {
       // Also while held down, or the browser's own Save opens.
       e.preventDefault();
       if (!e.repeat) saveAs('png');
-    } else if (key === 'c' && !getSelection()?.toString()) {
+    } else if (key === 'c' && !getSelection()?.toString() && !e.target.matches?.('input:not([type="range"])')) {
       e.preventDefault();
       if (!e.repeat) copyImage();
     }
   });
-  setupShare(current);
+  setupShare(current, say);
 }

@@ -3,8 +3,9 @@ import { RECEIVER_URL } from './config.js';
 
 const EXPIRES_MS = 10 * 60 * 1000;
 
-// `current` gives the image to send, marks painted in.
-export function setupShare(current) {
+// `current` gives the image to send, marks painted in; `say` tells the sender
+// what happened once the dialog is gone.
+export function setupShare(current, say) {
   const button = document.querySelector('.share');
   button.hidden = false;
 
@@ -13,7 +14,7 @@ export function setupShare(current) {
   const copyLink = sheet.querySelector('.copy-link');
   const status = sheet.querySelector('.share-status');
   const statusText = status.querySelector('.text');
-  const timer = status.querySelector('.timer');
+  const timer = sheet.querySelector('.timer');
   const request = sheet.querySelector('.request');
   const code = sheet.querySelector('.code');
   const codeHint = sheet.querySelector('.code-hint');
@@ -46,8 +47,12 @@ export function setupShare(current) {
     stopButton.classList.add('finish');
   }
 
+  // Listened for only while a share runs, so no other reload or close waits on it.
+  const ask = (e) => e.preventDefault();
+
   function end(note) {
     attempt++;
+    removeEventListener('beforeunload', ask);
     clearInterval(countdown);
     timer.textContent = '';
     session?.stop();
@@ -79,11 +84,11 @@ export function setupShare(current) {
     } else if (s.state === 'sending') {
       // The limit is on finding a recipient; a slow transfer may outlast it.
       clearInterval(countdown);
-      timer.textContent = '';
+      timer.textContent = `${Math.round(s.value * 100)}%`;
       request.hidden = true;
       bar.hidden = false;
       fill.style.transform = `scaleX(${s.value})`;
-      setStatus(`Sending ${Math.round(s.value * 100)}%`, { live: true });
+      if (statusText.textContent !== 'Sending') setStatus('Sending', { live: true });
     } else if (s.state === 'failed') {
       end();
       bar.hidden = true;
@@ -98,6 +103,7 @@ export function setupShare(current) {
       sheet.classList.add('over');
       retire('Link used');
       session = null;
+      removeEventListener('beforeunload', ask);
     }
   }
 
@@ -114,12 +120,14 @@ export function setupShare(current) {
     setStatus('Connecting…', { live: true });
     const mine = ++attempt;
     starting = true;
+    addEventListener('beforeunload', ask);
     let started;
     try {
       started = await share({ blob: await current(), secret, onState: (s) => mine === attempt && onState(s) });
     } catch (e) {
       console.error(e);
       if (mine === attempt) {
+        removeEventListener('beforeunload', ask);
         retire('No link');
         setStatus(`Sharing could not start: ${e.message}`, { error: true });
       } else if (sheet.open && !session) {
@@ -175,13 +183,21 @@ export function setupShare(current) {
   });
   sheet.querySelector('.decline').addEventListener('click', () => pending?.decline());
 
-  const close = () => {
+  // A link already passed on is dead, so that is said.
+  const stop = () => {
+    const cut = session || starting;
     end();
-    sheet.close();
+    if (cut) say('Sharing stopped. The link no longer works.', { error: true });
   };
-  stopButton.addEventListener('click', close);
-  // Esc closes the dialog natively; sharing stops with it.
-  sheet.addEventListener('close', () => end());
+  // Not left to the close event, which a tab in the background holds back until
+  // it is seen again: the share would run on meanwhile.
+  stopButton.addEventListener('click', () => {
+    stop();
+    sheet.close();
+  });
+  // Esc closes the dialog natively; sharing stops with it. Not when it was
+  // opened again before this event came.
+  sheet.addEventListener('close', () => { if (!sheet.open) stop(); });
   // Leaving the page ends the share; the recipient sees the link as closed.
   addEventListener('pagehide', () => end());
 }

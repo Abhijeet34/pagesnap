@@ -1,0 +1,77 @@
+/* PageCensor's own design tokens: every colour, size and face the product uses.
+   Shared by the extension and the receiver page.
+
+   One idea runs through them, the censor's bar: solid black, square, no outline.
+   Greys have no hue at all, so nothing tints how a picture is judged. The type
+   is the system's own, as this is a tool and not a page. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, oklch(0.16 0 0));
+  --raised: light-dark(#fff, oklch(0.23 0 0));
+  --hover: light-dark(oklch(0.93 0 0), oklch(0.27 0 0));
+  --quiet: light-dark(oklch(0.89 0 0), oklch(0.34 0 0));
+  --track: light-dark(oklch(0.62 0 0), oklch(0.53 0 0));
+  /* Around a picture, the same in both themes: screenshots are nearly all white
+     or nearly black, and only a mid grey shows where each of them ends. */
+  --ground: oklch(0.64 0 0);
+  --ground-lit: oklch(0.74 0 0);
+  --ink: light-dark(oklch(0.16 0 0), #fff);
+  --on-ink: var(--paper);
+  --ink-hover: light-dark(oklch(0.36 0 0), oklch(0.84 0 0));
+  --muted: light-dark(oklch(0.48 0 0), oklch(0.7 0 0));
+  --off: light-dark(oklch(0.62 0 0), oklch(0.53 0 0));
+  --danger: light-dark(oklch(0.52 0.21 27), oklch(0.72 0.18 27));
+  --focus: light-dark(oklch(0.55 0.21 260), oklch(0.68 0.16 255));
+  --scrim: oklch(0 0 0 / 0.55);
+  --shadow: 0 24px 64px -16px oklch(0 0 0 / 0.5);
+
+  /* What marks are drawn in, on the picture, so the same in both themes. */
+  --red: oklch(0.58 0.22 27);
+  --blue: oklch(0.55 0.21 260);
+  --green: oklch(0.54 0.15 150);
+  --yellow: oklch(0.86 0.175 92);
+  --black: oklch(0.16 0 0);
+  --white: oklch(1 0 0);
+  /* For a highlighter. */
+  --red-tint: oklch(0.87 0.08 27);
+  --blue-tint: oklch(0.88 0.07 250);
+  --green-tint: oklch(0.9 0.11 150);
+  --yellow-tint: oklch(0.94 0.15 100);
+  --black-tint: oklch(0.86 0 0);
+  --white-tint: var(--black-tint);
+
+  --space-4: 0.25rem;
+  --space-8: 0.5rem;
+  --space-12: 0.75rem;
+  --space-16: 1rem;
+  --space-24: 1.5rem;
+  --space-32: 2rem;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.75rem;
+  --text-code: 3.5rem;
+  --leading: 1.45;
+  --face: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --icon: 16px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --z-bar: 300;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--ink);
+    --track: light-dark(oklch(0.48 0 0), oklch(0.7 0 0));
+    --quiet: light-dark(oklch(0.8 0 0), oklch(0.45 0 0));
+    --danger: light-dark(oklch(0.42 0.17 27), oklch(0.82 0.11 27));
+  }
+}
+
+* { box-sizing: border-box; }
+/* Component display rules must never override the hidden attribute. */
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

@@ -1,4 +1,4 @@
-import { explain } from './errors.js';
+import { clearError, explain } from './errors.js';
 import { arrowKeys } from './menu.js';
 import { armArea } from './store.js';
 
@@ -17,11 +17,15 @@ function busy(on) {
   for (const b of buttons) b.disabled = on;
 }
 
-function showError(message) {
+function idle() {
   panel.hidden = true;
+  busy(false);
+}
+
+function showError(message) {
+  idle();
   status.textContent = message;
   status.classList.add('error');
-  busy(false);
 }
 
 // Shows the keys actually bound, which people change and other extensions can
@@ -40,8 +44,7 @@ const lastError = async () => {
 const missed = await lastError();
 if (missed) {
   showError(missed);
-  chrome.action.setBadgeText({ text: '' });
-  chrome.action.setTitle({ title: 'PageCensor' });
+  clearError();
 }
 
 // A worker that died mid-capture never clears its entry; updates arrive
@@ -71,10 +74,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   // The capture ended. A failure leaves its message on the toolbar title.
   const error = await lastError();
   if (error) showError(error);
-  else {
-    panel.hidden = true;
-    busy(false);
-  }
+  else idle();
 });
 
 arrowKeys(document.querySelector('.modes'));

@@ -1,3 +1,9 @@
+// Undoes what a failure left on the toolbar.
+export function clearError() {
+  chrome.action.setBadgeText({ text: '' });
+  chrome.action.setTitle({ title: 'PageCensor' });
+}
+
 // The browser's own refusals name internals ("Cannot access a chrome:// URL");
 // this says what they mean and what to do.
 export function explain(e) {

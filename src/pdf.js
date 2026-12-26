@@ -1,3 +1,5 @@
+import { packedIn, pngSize } from './png.js';
+
 // The longest page a PDF may have, in points.
 const LONGEST = 14400;
 
@@ -41,10 +43,13 @@ async function pack(bitmap) {
 // One page the size the picture has on screen, with every pixel exact. It names
 // no author, title, program or date.
 export async function pdfOf(blob, scale) {
-  const bitmap = await createImageBitmap(blob);
-  const { width, height } = bitmap;
-  const pixels = await pack(bitmap);
-  bitmap.close();
+  const [width, height] = await pngSize(blob);
+  let pixels = await packedIn(blob);
+  if (!pixels) {
+    const bitmap = await createImageBitmap(blob);
+    pixels = await pack(bitmap);
+    bitmap.close();
+  }
 
   // 96 CSS pixels and 72 points are both an inch.
   const point = Math.min(0.75 / scale, LONGEST / Math.max(width, height));

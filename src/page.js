@@ -2,6 +2,8 @@
 // State lives on globalThis so later executeScript calls in the same world can
 // reach it. Page script cannot see or override anything defined here.
 globalThis.__pagesnap?.restore();
+// A selection still open would be in the picture.
+globalThis.__pagesnapArea?.cleanup();
 globalThis.__pagesnap = (() => {
   // Overrides go through attributes and stylesheets rather than inline styles,
   // because scroll handlers often rewrite an element's style attribute
@@ -35,15 +37,21 @@ globalThis.__pagesnap = (() => {
   ]);
   // Waits, at most `ms`, for images that have not finished loading.
   const loaded = (images, ms) => Promise.race([
-    Promise.all(images.filter((img) => !img.complete).map((img) => new Promise((r) => {
+    Promise.all(images.filter(coming).map((img) => new Promise((r) => {
       img.addEventListener('load', r, { once: true });
       img.addEventListener('error', r, { once: true });
     }))),
     wait(ms),
   ]);
+  // Coming into view is what starts a lazy image loading. One that never does,
+  // in a closed menu or further along a carousel, would be waited for in vain.
+  const shown = new WeakSet();
+  const viewer = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) shown.add(e.target); });
+  const watchImages = () => { for (const img of document.images) if (img.loading === 'lazy' && !img.complete) viewer.observe(img); };
+  const coming = (img) => !img.complete && (img.loading === 'lazy' ? shown.has(img) : img.getClientRects().length > 0);
   const inView = (el) => {
     const r = el.getBoundingClientRect();
-    return r.bottom > 0 && r.top < innerHeight && r.width > 0;
+    return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
   };
   const rootScroller = () => document.scrollingElement || document.documentElement;
 
@@ -164,6 +172,7 @@ globalThis.__pagesnap = (() => {
 
   function restore() {
     clearTimeout(watchdog);
+    viewer.disconnect();
     for (const root of [document, ...sheets.keys()]) {
       for (const el of root.querySelectorAll(`[${HIDE}], [${UNSTICK}], [${BAR}]`)) {
         el.removeAttribute(HIDE);
@@ -238,6 +247,7 @@ globalThis.__pagesnap = (() => {
       arm();
       const root = rootScroller();
       root.scrollTop = y;
+      watchImages();
       await nextFrame();
       if (pause || root.scrollTop + root.clientHeight >= root.scrollHeight - 1) await wait(80);
       return { top: root.scrollTop, scrollHeight: root.scrollHeight, clientHeight: root.clientHeight, visible: document.visibilityState === 'visible' };
@@ -265,6 +275,7 @@ globalThis.__pagesnap = (() => {
     async scrollTo(y) {
       arm();
       scroller.scrollTop = y;
+      watchImages();
       // Gives scroll-triggered layout a moment to settle, and images in view
       // longer if they need it.
       await Promise.all([nextFrame(), wait(100)]);
