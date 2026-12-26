@@ -44,7 +44,7 @@ Click the toolbar icon, or press a shortcut:
 Change the shortcuts at `brave://extensions/shortcuts`; a fifth, a full-page capture by scrolling, has none until you set one.
 
 The popup and the toolbar badge show progress while a capture runs.
-Each capture opens in a viewer: Edit (crop, redact, highlight, arrow, box, draw, text), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`), JPG or PDF.
+Each capture opens in a viewer: Edit (crop, redact, highlight, arrow, box, draw, text, numbered steps), Copy (`⌘C` or `Ctrl+C`), and Download as PNG (`⌘S` or `Ctrl+S`), JPG or PDF.
 In a window narrower than the capture it also offers Fit or 100% (one image pixel per screen pixel).
 Shots stay in the browser's own storage and are deleted after 24 hours, or when there are more than 20; in a private window they go when it closes.
 

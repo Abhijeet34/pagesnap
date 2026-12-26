@@ -164,10 +164,11 @@ svg.icon {
 
 .actions > button:hover { background: var(--hw-fill-hover); }
 
-/* The two sizes side by side: which one is on, and what the other does. */
-.zoom { display: inline-flex; gap: 2px; padding: 2px; margin-right: var(--hw-space-4); border-radius: var(--hw-radius-md); background: var(--hw-fill); }
+/* A few choices side by side: which one is on, and what the others are. */
+.zoom { margin-right: var(--hw-space-4); }
+.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--hw-radius-md); background: var(--hw-fill); }
 
-.zoom button {
+.segmented button {
   height: calc(var(--hw-control-h) - 4px);
   padding: 0 var(--hw-space-12);
   border: 0;
@@ -176,8 +177,8 @@ svg.icon {
   color: var(--hw-text-muted);
 }
 
-.zoom button:hover { color: var(--hw-text); }
-.zoom button[aria-pressed="true"] { background: var(--hw-surface-raised); color: var(--hw-text); box-shadow: 0 0 0 1px var(--hw-line); }
+.segmented button:hover { color: var(--hw-text); }
+.segmented button[aria-pressed="true"] { background: var(--hw-surface-raised); color: var(--hw-text); box-shadow: 0 0 0 1px var(--hw-line); }
 
 .actions .split { anchor-name: --download; display: inline-flex; margin-left: var(--hw-space-4); }
 .actions .split button { background: var(--hw-ink); color: var(--hw-on-ink); }
@@ -254,6 +255,8 @@ svg.icon {
    here would stop a highlight from blending with the picture. */
 .sheet-of-marks { position: absolute; inset: 0; overflow: hidden; }
 .marks.on { pointer-events: auto; cursor: crosshair; touch-action: none; user-select: none; }
+/* What is picked has an outline of its own. */
+.marks:has(.selected:not([hidden])):focus-visible { outline: none; }
 .marks.on[data-tool="select"] { cursor: default; }
 .marks.on[data-tool="text"] { cursor: text; }
 .marks canvas { position: absolute; pointer-events: none; }
@@ -362,6 +365,7 @@ svg.icon {
 .tools .kinds button[aria-pressed="true"] { background: var(--hw-fill-hover); box-shadow: inset 0 0 0 1px var(--hw-line-strong); }
 .tools .history { margin-left: auto; }
 .tools .history .done { padding: 0 var(--hw-space-12); border: 1px solid var(--hw-line-strong); }
+.tools .sizes button { padding: 0 var(--hw-space-8); }
 .tools .colors { display: flex; }
 .tools .colors button { display: grid; place-items: center; width: calc(var(--hw-control-h) - 4px); height: var(--hw-control-h); padding: 0; border: 0; border-radius: var(--hw-radius-md); background: none; }
 .tools .colors button::before { content: ''; width: var(--hw-icon); height: var(--hw-icon); border-radius: 50%; background: var(--swatch); box-shadow: 0 0 0 1px var(--hw-text-muted); }
@@ -491,8 +495,11 @@ svg.icon {
 
 /* Too narrow for the labels: icons only, with the words left for screen readers.
    The tools lose theirs first, which keeps them and their settings on one row. */
-@media (max-width: 1200px) {
+@media (max-width: 1440px) {
   .tools .kinds :not([data-tool="crop"], [data-tool="redact"]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 1100px) {
+  .tools :is([data-tool="crop"], .opacity) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 720px) {
   .actions, .tools .kinds { flex-wrap: wrap; }

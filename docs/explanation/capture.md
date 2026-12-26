@@ -23,13 +23,16 @@ In a private window PageCensor runs separately, and its shots live in that windo
 
 ## Marking up
 
-Edit draws on the capture: redactions, highlights, arrows, boxes, freehand lines and text, each with its own opacity.
+Edit draws on the capture: redactions, highlights, arrows, boxes, freehand lines, text and numbered steps, each with its own opacity and, for all but the first two, one of three sizes.
+A click with Steps places the next number, and taking one out renumbers the rest.
+The colour and size last chosen are remembered in this browser.
 A mark just drawn is picked, whatever tool is on: drag it to move it, a corner or an arrow's end to size it, the dot to turn it, and Delete removes it.
 A click on another mark picks that one, and a double-click on text changes its words.
 A freehand stroke shows its corners only once clicked, so the next stroke of a word can start on it.
 After Done, a click on a mark in the picture opens Edit again with it picked.
 A redaction cannot be turned, as a slanted edge would only half cover the pixels along it.
 `⌘Z` or `Ctrl+Z` undoes.
+`E` opens Edit, and in it one key picks each tool: `V` Select, `C` Crop, `R` Redact, `H` Highlight, `A` Arrow, `B` Box, `D` Draw, `T` Text and `N` Steps.
 Without a pointer, Enter places a mark, the arrow keys move it, with Shift they size it, and `[` and `]` turn it; freehand drawing needs a pointer.
 
 A redaction replaces every pixel it covers with a shade of the page around it, taken only from pixels that stay visible.

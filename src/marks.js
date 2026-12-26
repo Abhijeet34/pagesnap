@@ -9,6 +9,8 @@ const HIDDEN = 'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 
 const LINE = 3;
 const HEAD = 14;
 const FONT = 20;
+// A numbered step is a disc this wide.
+const DISC = 28;
 
 const measure = new OffscreenCanvas(1, 1).getContext('2d');
 const font = (scale) => `600 ${FONT * scale}px Archivo, sans-serif`;
@@ -29,6 +31,10 @@ export const turned = ([x, y], [cx, cy], angle) => {
 const cornersOf = ({ x, y, w, h }) => [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
 export const middleOf = ({ x, y, w, h }) => [x + w / 2, y + h / 2];
 
+// How heavy its lines or letters are; a mark stored before there was a choice
+// has none.
+const sizeOf = (mark) => mark.size ?? 1;
+
 // The box a mark is sized and turned by, before turning and without the room
 // its lines need.
 export function frameOf(mark, scale) {
@@ -36,6 +42,10 @@ export function frameOf(mark, scale) {
     const unit = scale * mark.size;
     measure.font = font(unit);
     return { x: mark.from[0], y: mark.from[1], w: measure.measureText(mark.text).width, h: FONT * 1.3 * unit };
+  }
+  if (mark.kind === 'step') {
+    const side = DISC * scale * mark.size;
+    return { x: mark.from[0] - side / 2, y: mark.from[1] - side / 2, w: side, h: side };
   }
   const points = mark.points ?? [mark.from, mark.to];
   const least = (i) => points.reduce((v, p) => Math.min(v, p[i]), Infinity);
@@ -47,8 +57,8 @@ export function frameOf(mark, scale) {
 // Everything a mark paints falls inside this.
 export function boundsOf(mark, scale) {
   const frame = frameOf(mark, scale);
-  const room = { arrow: HEAD, box: LINE * 2, draw: LINE * 2, text: LINE * (mark.size ?? 1) }[mark.kind] ?? 0;
-  const { x, y, w, h } = outwards(cornersOf(frame), room * scale);
+  const room = { arrow: HEAD, box: LINE * 2, draw: LINE * 2, text: LINE, step: LINE }[mark.kind] ?? 0;
+  const { x, y, w, h } = outwards(cornersOf(frame), room * scale * sizeOf(mark));
   if (!mark.angle) return { x, y, w, h };
   return outwards(cornersOf({ x, y, w, h }).map((p) => turned(p, middleOf(frame), mark.angle)));
 }
@@ -66,12 +76,13 @@ const toLine = ([px, py], [ax, ay], [bx, by]) => {
 // Whether a mark is at this point, give or take `reach`. A box is only its
 // line, so what it frames can still be drawn on, unless `inside` counts too.
 export function isAt(mark, point, reach, scale, inside = false) {
-  if (mark.kind === 'arrow') return toLine(point, mark.from, mark.to) <= reach + LINE * scale;
+  const line = LINE * scale * sizeOf(mark);
+  if (mark.kind === 'arrow') return toLine(point, mark.from, mark.to) <= reach + line;
   const frame = frameOf(mark, scale);
   const p = turned(point, middleOf(frame), -(mark.angle ?? 0));
-  if (mark.kind === 'draw' && !inside) return mark.points.some((to, i) => toLine(p, mark.points[Math.max(0, i - 1)], to) <= reach + LINE * scale);
+  if (mark.kind === 'draw' && !inside) return mark.points.some((to, i) => toLine(p, mark.points[Math.max(0, i - 1)], to) <= reach + line);
   const within = (by) => p[0] >= frame.x - by && p[0] <= frame.x + frame.w + by && p[1] >= frame.y - by && p[1] <= frame.y + frame.h + by;
-  return within(reach) && (mark.kind !== 'box' || inside || !within(-reach - LINE * scale));
+  return within(reach) && (mark.kind !== 'box' || inside || !within(-reach - line));
 }
 
 // Where a mark can be taken hold of to size it, before turning: the two ends of
@@ -92,7 +103,7 @@ export function resized(mark, handle, [dx, dy], scale, { width, height }) {
   if (mark.kind === 'arrow') return { ...mark, [handle]: pull(mark[handle]) };
   const angle = mark.angle ?? 0;
   const { x, y, w, h } = frameOf(mark, scale);
-  const centre = [x + w / 2, y + h / 2];
+  const centre = middleOf({ x, y, w, h });
   const side = [handle.includes('w') ? -1 : 1, handle.includes('n') ? -1 : 1];
   const was = [side[0] * w, side[1] * h];
   const corner = (sign) => turned([centre[0] + sign * was[0] / 2, centre[1] + sign * was[1] / 2], centre, angle);
@@ -101,8 +112,8 @@ export function resized(mark, handle, [dx, dy], scale, { width, height }) {
   // From the fixed corner to the moved one, as if the mark were level.
   let now = turned([to[0] - fixed[0], to[1] - fixed[1]], [0, 0], -angle).map((v, i) => (was[i] ? v : 0));
   let { size } = mark;
-  if (mark.kind === 'text') {
-    // Text keeps its proportions, so the direction pulled furthest decides.
+  if (mark.kind === 'text' || mark.kind === 'step') {
+    // These keep their proportions, so the direction pulled furthest decides.
     const [px, py] = now.map((v, i) => v / was[i]);
     size = Math.min(Math.max(mark.size * (Math.abs(px - 1) > Math.abs(py - 1) ? px : py), 0.5), 12);
     now = was.map((v) => v * size / mark.size);
@@ -138,15 +149,14 @@ function ring(source, mark, { width, height }) {
 // from something hidden.
 export function surround(source, mark, marks, size) {
   const others = marks.filter((m) => m.kind === 'redact' && m !== mark).map((m) => boundsOf(m, 1));
-  const crop = marks.find((m) => m.kind === 'crop');
-  const kept = crop && boundsOf(crop, 1);
+  const kept = keptOf(marks, 1, size);
   const within = (o, px, py) => px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h;
   const counts = new Map();
   for (const { sx, sy, sw, data } of ring(source, mark, size)) {
     for (let i = 0; i < data.length; i += 4) {
       const px = sx + (i / 4) % sw;
       const py = sy + Math.floor(i / 4 / sw);
-      if ((kept && !within(kept, px, py)) || others.some((o) => within(o, px, py))) continue;
+      if (!within(kept, px, py) || others.some((o) => within(o, px, py))) continue;
       const key = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -217,8 +227,8 @@ function shape(ctx, mark, scale) {
   // A pale edge under the colour keeps a mark legible on any page.
   const halo = '#fff';
   ctx.fillStyle = ctx.strokeStyle = halo;
+  scale *= sizeOf(mark);
   if (mark.kind === 'text') {
-    scale *= mark.size;
     ctx.font = font(scale);
     ctx.textBaseline = 'top';
     const [x, y] = [mark.from[0], mark.from[1] + FONT * 0.15 * scale];
@@ -226,6 +236,23 @@ function shape(ctx, mark, scale) {
     ctx.strokeText(mark.text, x, y);
     ctx.fillStyle = mark.color;
     ctx.fillText(mark.text, x, y);
+    return;
+  }
+  if (mark.kind === 'step') {
+    const [x, y] = mark.from;
+    const disc = new Path2D();
+    disc.arc(x, y, DISC * scale / 2, 0, 2 * Math.PI);
+    ctx.lineWidth = 2 * scale;
+    ctx.stroke(disc);
+    ctx.fillStyle = mark.color;
+    ctx.fill(disc);
+    ctx.fillStyle = halo;
+    // Two figures and more still fit inside the disc.
+    ctx.font = font(scale * Math.min(1, 1.6 / mark.text.length) * 0.8);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = ctx.measureText(mark.text);
+    ctx.fillText(mark.text, x, y + (up - down) / 2);
     return;
   }
   if (mark.kind === 'arrow') {
@@ -272,19 +299,26 @@ export function drawMark(ctx, mark, scale) {
   ctx.restore();
 }
 
+export const cropOf = (marks) => marks.find((m) => m.kind === 'crop') ?? null;
+
+// The part of a picture its crop keeps: all of it without one.
+export function keptOf(marks, scale, { width, height }) {
+  const crop = cropOf(marks);
+  return crop ? boundsOf(crop, scale) : { x: 0, y: 0, w: width, h: height };
+}
+
 // The capture with its marks in the pixels, as a new PNG.
 export async function flatten({ blob, scale: saved }, marks) {
   const scale = saved ?? 1;
   const bitmap = await createImageBitmap(blob);
-  const crop = marks.find((m) => m.kind === 'crop');
-  const kept = crop ? boundsOf(crop, scale) : { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
+  const kept = keptOf(marks, scale, bitmap);
   const canvas = new OffscreenCanvas(kept.w, kept.h);
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false });
   ctx.translate(-kept.x, -kept.y);
   ctx.drawImage(bitmap, 0, 0);
   bitmap.close();
   for (const mark of marks) {
-    if (mark === crop) continue;
+    if (mark.kind === 'crop') continue;
     if (alphaOf(mark) === 1 && blendOf(mark) === 'normal') {
       drawMark(ctx, mark, scale);
       continue;

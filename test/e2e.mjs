@@ -1151,12 +1151,72 @@ try {
     check('mark up: text emptied is gone', await marks() === 0);
     await clean();
 
+    // One key a tool, but not while typing.
+    const chosen = () => evaluate(viewer, `${$('.kinds [aria-pressed="true"]')}.dataset.tool`);
+    await evaluate(viewer, `${$('.marks')}.focus()`);
+    const byLetter = [];
+    for (const key of ['v', 'c', 'r', 'h', 'a', 'b', 'd', 'n', 't']) {
+      await press(key);
+      byLetter.push(await chosen());
+    }
+    check('keys: each letter picks its tool', byLetter.join(' ') === 'select crop redact highlight arrow box draw step text', byLetter.join(' '));
+    await drag(300, 100, 300, 100);
+    await press('b');
+    check('keys: a letter typed into a text does not', await chosen() === 'text');
+    await press('Escape');
+    await clean();
+
+    // Numbered steps count up, close the gap one leaves, and are in the file.
+    await press('n');
+    for (const x of [300, 400, 500]) await drag(x, 200, x, 200);
+    const three = await marks();
+    const red9 = (await saved('png', [[391, 200]]))[0];
+    await drag(300, 200, 300, 200);
+    const again1 = await marks();
+    await press('Delete');
+    await sleep(300);
+    const texts = await evaluate(viewer, `import('/src/store.js').then(({ getShot }) => getShot(location.hash.slice(1))).then((s) => s.marks.map((m) => m.text).join(' '))`);
+    check('steps: a click places one, a click on one picks it', three === 3 && again1 === 3, `${three}, ${again1}`);
+    check('steps: in the file, in the chosen colour', red9 !== blue, red9);
+    check('steps: taking one out renumbers the rest', texts === '1 2', texts);
+    await click('.undo');
+    check('steps: Undo brings it back', await marks() === 3);
+    await clean();
+
+    // A heavier line covers more, for the mark that is picked and the next one.
+    await press('b');
+    await drag(300, 100, 500, 240);
+    const beside = [[296, 170], [304, 170]];
+    const thin = await saved('png', beside);
+    await click('[data-size="2.5"]');
+    const thick = await saved('png', beside);
+    check('size: Large makes a line heavier', thin.every((c) => c === blue) && thick.every((c) => c !== blue), `${thin} then ${thick}`);
+    await clean();
+    await drag(300, 100, 500, 240);
+    check('size: and the next mark has it too', (await saved('png', beside)).join() === thick.join());
+    await clean();
+    await click('[data-size="1"]');
+
+    // Done puts the tools away at once, and holds the capture back until the
+    // picture with the marks in it is there.
+    await press('r');
+    await drag(300, 100, 400, 160);
+    await evaluate(viewer, `(() => { const p = OffscreenCanvas.prototype; const real = p.convertToBlob; p.convertToBlob = async function (o) { p.convertToBlob = real; await new Promise((r) => setTimeout(r, 1000)); return real.call(this, o); }; })()`);
+    await click('.done');
+    const during = await evaluate(viewer, `[${$('.tools')}.hidden, !!${$('.shot.unsettled')}, !!${$('.marks canvas')}].join()`);
+    await waitFor(() => evaluate(viewer, `!${$('.marks canvas')}`), 'the marked picture');
+    const covered = await onShow([[304, 104]]);
+    check('Done: the tools go at once, the capture stays held back until redacted', during === 'true,true,true' && covered[0] === '479dea', `${during} ${covered}`);
+    await press('e');
+    await waitFor(() => evaluate(viewer, `!${$('.tools')}.hidden`), 'the tools, by key');
+    await clean();
+
     // The picture stays put whatever is picked, at every width of the window.
     for (const width of [1280, 1000, 760, 480, 320]) {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: DPR, mobile: false }, viewer);
       await sleep(200);
       const tops = [];
-      for (const tool of ['select', 'crop', 'redact', 'highlight', 'arrow', 'box', 'draw', 'text']) {
+      for (const tool of ['select', 'crop', 'redact', 'highlight', 'arrow', 'box', 'draw', 'step', 'text']) {
         await click(`[data-tool="${tool}"]`);
         tops.push(await top());
         if (tool === 'select' || tool === 'text') continue;
