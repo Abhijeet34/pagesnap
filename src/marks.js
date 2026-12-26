@@ -1,16 +1,17 @@
+import { solidCover } from '../share/cover.js';
 import { withScale } from './png.js';
 
 // Drawing only. A mark is { kind, from, to, points, text, size, angle, color, opacity, base }
 // in image pixels; the viewer's preview and the exported picture both come from
 // drawMark, so they cannot differ.
 
-// Lucide eye-off.
-const HIDDEN = 'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20';
 const LINE = 3;
 const HEAD = 14;
 const FONT = 20;
 // A numbered step is a disc this wide.
 const DISC = 28;
+// One cell of a redaction's mosaic.
+const CELL = 8;
 
 const measure = new OffscreenCanvas(1, 1).getContext('2d');
 const font = (scale) => `600 ${FONT * scale}px Archivo, sans-serif`;
@@ -33,7 +34,7 @@ export const middleOf = ({ x, y, w, h }) => [x + w / 2, y + h / 2];
 
 // How heavy its lines or letters are; a mark stored before there was a choice
 // has none.
-const sizeOf = (mark) => mark.size ?? 1;
+export const sizeOf = (mark) => mark.size ?? 1;
 
 // The box a mark is sized and turned by, before turning and without the room
 // its lines need.
@@ -167,29 +168,21 @@ export function surround(source, mark, marks, size) {
 }
 
 // What a redaction covers is replaced, whatever its opacity: every pixel is
-// written solid, and opacity only sets how far the tile stands out from the
-// page colour around it. Never a blur: blurred and pixelated text can be
-// recovered (Hill et al., PoPETs 2016).
+// written solid, and opacity only sets how far the mosaic stands out from the
+// page colour around it. It is a fixed pattern, never the picture's own pixels
+// made coarse: pixelated and blurred text can be recovered (Hill et al., PoPETs
+// 2016).
 function tile(ctx, { base, opacity }, { x, y, w, h }, scale) {
   // Even at its faintest a reader can tell that something was taken out.
   const strength = 0.4 + 0.6 * opacity;
   const light = base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114 > 128;
-  const shade = (by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * strength)).join(' ')})`;
-  ctx.fillStyle = shade(light ? 0.12 : 0.18);
-  ctx.fillRect(x, y, w, h);
-  const line = Math.max(1, Math.round(scale));
-  if (w > 4 * line && h > 4 * line) {
-    ctx.strokeStyle = shade(0.3);
-    ctx.lineWidth = line;
-    ctx.strokeRect(x + line / 2, y + line / 2, w - line, h - line);
-  }
-  const icon = Math.min(20 * scale, h * 0.6);
-  if (icon < 12 * scale || w < icon * 2) return;
-  ctx.translate(x + (w - icon) / 2, y + (h - icon) / 2);
-  ctx.scale(icon / 24, icon / 24);
-  ctx.strokeStyle = shade(0.65);
-  ctx.lineWidth = 2;
-  ctx.stroke(new Path2D(HIDDEN));
+  const shades = [0.12, 0.18, 0.24, 0.3].map((by) => `rgb(${base.map((v) => Math.round(v + ((light ? 0 : 255) - v) * by * strength)).join(' ')})`);
+  // From its own corner, so it moves with the mark; not smoothed, so no edge of
+  // a cell is a colour of its own.
+  ctx.translate(x, y);
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = solidCover(ctx, shades, Math.max(1, Math.round(CELL * scale)));
+  ctx.fillRect(0, 0, w, h);
 }
 
 function arrow({ from: [x0, y0], to: [x1, y1] }, scale) {

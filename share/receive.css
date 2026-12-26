@@ -4,7 +4,7 @@ body {
   margin: 0;
   min-height: 100vh;
   font: var(--hw-text-md)/var(--hw-leading) var(--hw-font-sans);
-  background: var(--hw-bg-subtle);
+  background: var(--hw-fill);
   color: var(--hw-text);
 }
 
@@ -14,27 +14,34 @@ main { max-width: 720px; margin: 0 auto; padding: var(--hw-space-32) var(--hw-sp
 main:has(.result:not([hidden])) { width: fit-content; min-width: min(720px, 100%); max-width: none; }
 .brand { display: flex; gap: var(--hw-space-8); align-items: center; margin-bottom: var(--hw-space-24); font-weight: 600; }
 
-.card {
-  padding: var(--hw-space-24);
-  border: 1px solid var(--hw-line);
+h1 { margin: 0 0 var(--hw-space-4); font-size: var(--hw-text-2xl); font-stretch: var(--hw-wide); font-weight: 650; line-height: 1.3; text-wrap: balance; }
+.status { margin: 0; color: var(--hw-text-muted); }
+/* Where the picture will be, covered until the sender lets it through. */
+.covered {
+  color-scheme: dark;
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: 60vh;
+  margin-top: var(--hw-space-24);
+  overflow: hidden;
   border-radius: var(--hw-radius-lg);
-  background: var(--hw-bg);
+  background: var(--hw-bg-subtle);
+  color: var(--hw-text);
 }
 
-h1 { margin: 0 0 var(--hw-space-4); font-size: var(--hw-text-lg); text-wrap: balance; }
-.status { margin: 0; color: var(--hw-text-muted); }
-.code-block { margin-top: var(--hw-space-16); padding-top: var(--hw-space-16); border-top: 1px solid var(--hw-line); }
-.code-block p { margin: 0; }
+.cover { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Solid behind the words, so the cover never runs through them. */
+.code-block { position: relative; padding: var(--hw-space-24); background: var(--hw-bg-subtle); }
+.code-block p { max-width: 44ch; margin: var(--hw-space-12) 0 0; color: var(--hw-text-muted); }
 
 .code {
-  margin-top: var(--hw-space-12);
-  font: 600 var(--hw-text-2xl)/1 var(--hw-font-mono);
-  letter-spacing: 0.3em;
+  font: 650 var(--hw-text-4xl)/1 var(--hw-font-sans);
+  font-stretch: var(--hw-wide);
+  letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
 }
 
-.bar { height: 3px; margin-top: var(--hw-space-16); overflow: hidden; border-radius: 2px; background: var(--hw-line); }
-.fill { height: 100%; background: var(--hw-ink); transform: scaleX(0); transform-origin: left; transition: transform 240ms var(--hw-ease-out); }
 .result { margin-top: var(--hw-space-16); }
 .result img { display: block; max-width: 100%; height: auto; border-radius: var(--hw-radius-sm); border: 1px solid var(--hw-line); }
 .actions { margin-bottom: var(--hw-space-16); }
@@ -51,5 +58,3 @@ h1 { margin: 0 0 var(--hw-space-4); font-size: var(--hw-text-lg); text-wrap: bal
 }
 
 .download:hover { background: var(--hw-ink-hover); }
-
-@media (prefers-reduced-motion: reduce) { .fill { transition: none; } }

@@ -1,3 +1,4 @@
+import { paintCover } from './cover.js';
 import { fileName } from './name.js';
 import { isSecret, receive } from './p2p.js';
 
@@ -5,8 +6,8 @@ const title = document.querySelector('h1');
 const status = document.querySelector('.status');
 const codeBlock = document.querySelector('.code-block');
 const code = document.querySelector('.code');
-const bar = document.querySelector('.bar');
-const fill = bar.querySelector('.fill');
+const covered = document.querySelector('.covered');
+const cover = covered.querySelector('.cover');
 const result = document.querySelector('.result');
 
 const secret = location.hash.slice(1);
@@ -15,11 +16,15 @@ const secret = location.hash.slice(1);
 // link stops working once used, stopped or expired.
 history.replaceState(null, '', location.pathname + location.search);
 
+// What is coming stays covered, and is uncovered as it arrives.
+let arrived = 0;
+const paint = () => paintCover(cover, () => 1 - arrived);
+new ResizeObserver(paint).observe(cover);
+
 function fail(heading, text) {
   title.textContent = heading;
   status.textContent = text;
-  codeBlock.hidden = true;
-  bar.hidden = true;
+  covered.hidden = true;
 }
 
 // The key is gone from the address bar by now, so a reload or a trip back
@@ -46,12 +51,12 @@ if (revisited && !secret) {
         status.textContent = 'Connected. Waiting for the sender to enter the code.';
       } else if (s.state === 'receiving') {
         codeBlock.hidden = true;
-        bar.hidden = false;
-        fill.style.transform = `scaleX(${s.value})`;
+        arrived = s.value;
+        paint();
         status.textContent = `Receiving ${Math.round(s.value * 100)}%`;
       } else if (s.state === 'received') {
         const url = URL.createObjectURL(s.blob);
-        bar.hidden = true;
+        covered.hidden = true;
         title.textContent = 'Screenshot received';
         status.textContent = `Code ${s.code}. Download it to keep it; closing this tab discards it.`;
         const img = result.querySelector('img');

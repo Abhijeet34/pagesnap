@@ -8,6 +8,7 @@
 <body class="popup">
   <ul class="modes" aria-label="Capture">
     <li><button class="primary" data-mode="full">
+      <canvas class="cover" aria-hidden="true"></canvas>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2h18" /><rect width="18" height="12" x="3" y="6" rx="2" /><path d="M3 22h18" /></svg>
       <span>Full page</span><span class="keys"></span>
     </button></li>
@@ -19,9 +20,9 @@
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M18 22V8a2 2 0 0 0-2-2H2" /></svg>
       <span>Select area</span><span class="keys"></span>
     </button></li>
-    <li><button data-mode="window">
+    <li><button data-mode="window" title="Window or screen" aria-label="Window or screen">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>
-      <span>Window or screen</span><span class="keys"></span>
+      <span>Window</span><span class="keys"></span>
     </button></li>
   </ul>
   <div class="progress" hidden>

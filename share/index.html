@@ -15,14 +15,16 @@
 <body>
   <main>
     <header class="brand"><img src="icon.svg" alt="" width="20" height="20"><span>PageCensor</span></header>
-    <section class="card" aria-live="polite">
+    <section aria-live="polite">
       <h1>Receiving a screenshot</h1>
       <p class="status">Connecting to the sender…</p>
-      <div class="code-block" hidden>
-        <p>Give this code to the person who sent you the link. They type it in to send the image.</p>
-        <div class="code"></div>
+      <div class="covered">
+        <canvas class="cover" aria-hidden="true"></canvas>
+        <div class="code-block" hidden>
+          <div class="code"></div>
+          <p>Give this code to the person who sent you the link. They type it in to send the image.</p>
+        </div>
       </div>
-      <div class="bar" hidden><div class="fill"></div></div>
       <div class="result" hidden>
         <div class="actions"><a class="download" download>Download</a></div>
         <img alt="Shared screenshot">

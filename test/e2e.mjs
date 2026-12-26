@@ -475,6 +475,10 @@ try {
     }
   }
 
+  // The viewer tab that was not there before, and a page's area selection.
+  const made = (seen) => async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#'));
+  const overlay = (page) => waitFor(() => evaluate(page, 'document.documentElement.lastElementChild.tagName === "DIV"'), 'area overlay');
+
   // Clicks a mode in the real popup and returns the session of the viewer tab it opens.
   async function capture(path, mode, beforeViewer, setup) {
     const { page, popupSession, seen } = await openPopup(path, setup);
@@ -505,19 +509,20 @@ try {
     })();
     const started = performance.now();
     if (beforeViewer) await beforeViewer(page);
-    const viewer = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer')
+    const viewer = await waitFor(made(seen), 'viewer')
       .catch(async (e) => {
         const popupState = await evaluate(popupSession, 'document.querySelector(".status").textContent + " | disabled=" + document.querySelector("button").disabled').catch((err) => `popup gone (${err.message.slice(0, 40)})`);
         throw new Error(`${e.message}; badge: ${await extensionError()}; popup: ${popupState}; worker log:\n  ${workerLog.join('\n  ')}`);
       });
-    if (!beforeViewer) console.log(`     ${path} ${mode} took ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    const took = performance.now() - started;
+    if (!beforeViewer) console.log(`     ${path} ${mode} took ${(took / 1000).toFixed(1)} s`);
     const viewerSession = await attach(viewer.targetId);
     await waitFor(() => evaluate(viewerSession, 'document.querySelector("main img")?.complete && document.querySelector("main img").naturalWidth > 0'), 'image');
     await shoot(viewerSession, `viewer-${mode}`);
     watching = false;
     await watcher;
     const state = await evaluate(page, `({ y: scrollY, pane: document.getElementById('pane')?.scrollTop ?? 0 })`);
-    return { viewer: viewerSession, page: { ...state, session: page }, progress };
+    return { viewer: viewerSession, page: { ...state, session: page }, progress, took };
   }
 
   // Returns [width, height, hex at each [x, y] in image pixels].
@@ -730,11 +735,7 @@ try {
   }
 
   if (want('layouts')) {
-    const { popupSession, seen } = await openPopup('/lazy-hidden');
-    const began = performance.now();
-    await evaluate(popupSession, 'document.querySelector("[data-mode=full]").click()');
-    await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer');
-    const took = performance.now() - began;
+    const { took } = await capture('/lazy-hidden', 'full');
     check('lazy, never on screen: not waited for', took < 3000, `${Math.round(took)} ms`);
   }
 
@@ -874,30 +875,49 @@ try {
       return evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(new Blob([Uint8Array.from(atob('${bytes}'), (c) => c.charCodeAt(0))])), ${JSON.stringify(points)}); })()`);
     };
     const onShow = (points) => evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), ${JSON.stringify(points)}); })()`);
-    const near = (a, b) => [0, 2, 4].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 4);
+    const near = (a, b, by = 4) => [0, 2, 4].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= by);
+    // The four shades a redaction may be made of, on a page this colour.
+    const coverOn = (page, opacity = 1) => [0.12, 0.18, 0.24, 0.3].map((by) => {
+      const base = [1, 3, 5].map((i) => parseInt(page.slice(i, i + 2), 16));
+      const to = base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114 > 128 ? 0 : 255;
+      return base.map((v) => Math.round(v + (to - v) * by * (0.4 + 0.6 * opacity)).toString(16).padStart(2, '0')).join('');
+    });
+    const covered = (...colors) => colors.every((c) => coverOn(BANDS[0]).includes(c));
 
     // Across the edge between two bands, so anything let through would show.
-    const inside = [[104, 13], [150, 57], [150, 63], [110, 100], [190, 130]];
+    // Each in the middle of a cell, where a JPG is close to exact.
+    const inside = [[104, 14], [152, 54], [152, 62], [112, 102], [192, 134]];
     const outside = [[95, 30], [205, 30], [95, 100], [205, 100]];
     const all = [...inside, ...outside];
     const before = await saved('png', all);
-    const flat = (colors) => new Set(colors.slice(0, inside.length)).size === 1 && !before.includes(colors[0]);
 
     await open();
     await drag(100, 10, 200, 140);
     const solid = await saved('png', all);
-    check('redact: one flat tile, nothing of what it covers', flat(solid), solid.join(' '));
+    const around = BANDS.find((c) => coverOn(c).includes(solid[0])) ?? BANDS[0];
+    // All over it, edges too, not only at a few points.
+    const everywhere = Array.from({ length: 40 * 52 }, (_, i) => [100 + (i % 40) * 2.5, 10 + Math.floor(i / 40) * 2.5]);
+    const pattern = await saved('png', everywhere);
+    const stray = pattern.filter((c) => !coverOn(around).includes(c));
+    check('redact: only the shades of its own pattern, nothing of what it covers', !stray.length, `${stray.length} of ${everywhere.length}: ${stray.slice(0, 5).join(' ')}`);
+    // The same shades in the same places over something else, so they say
+    // nothing about what is under them.
+    await drag(500, 200, 600, 330);
+    const elsewhere = await saved('png', everywhere.map(([x, y]) => [x + 400, y + 190]));
+    const alike = elsewhere.filter((c, i) => covered(c) && coverOn(BANDS[0]).indexOf(c) === coverOn(around).indexOf(pattern[i])).length;
+    check('redact: the pattern does not depend on what it covers', alike === everywhere.length, `${alike} of ${everywhere.length} the same`);
+    await click('.undo');
     check('redact: untouched outside it', solid.slice(inside.length).join() === before.slice(inside.length).join());
     const jpg = await saved('jpeg', inside);
-    check('redact: JPG too', jpg.every((c) => near(c, solid[0])), jpg.join(' '));
+    check('redact: JPG too', jpg.every((c, i) => near(c, solid[i], 12)), jpg.join(' '));
     for (const level of [50, 10]) {
       await slide(level);
       const faint = await saved('png', all);
-      check(`redact: at ${level}% opacity the content is still gone`, new Set(faint.slice(0, inside.length)).size === 1 && faint[0] !== solid[0], faint.slice(0, inside.length).join(' '));
+      check(`redact: at ${level}% opacity the content is still gone`, faint.slice(0, inside.length).every((c) => coverOn(around, level / 100).includes(c)), faint.slice(0, inside.length).join(' '));
     }
     await slide(100);
     const raced = await saved('png', inside, `${$('.undo')}.click()`);
-    check('redact: Undo during a save does not uncover it', raced.every((c) => near(c, raced[0])), raced.join(' '));
+    check('redact: Undo during a save does not uncover it', raced.join() === solid.slice(0, inside.length).join(), raced.join(' '));
     await click('.redo');
     await shoot(viewer, 'viewer-markup');
     await leave();
@@ -984,7 +1004,7 @@ try {
     await drag(880, 320, 980, 320);
     check('mark up: picking a mark does not move the picture', await top() === still, `${still} to ${await top()}`);
     const edge = await saved('png', [[970, 320], [980, 305]]);
-    check('redact: half off the edge keeps the shade of the page', near(edge[0], solid[0]) || edge[0] === '479dea', edge.join(' '));
+    check('redact: half off the edge keeps the shade of the page', covered(edge[0]) || coverOn(around).includes(edge[0]), edge.join(' '));
     const { data: pdf } = await cdp.send('Page.printToPDF', { printBackground: true }, viewer);
     if (process.env.PDF) await writeFile(process.env.PDF, Buffer.from(pdf, 'base64'));
     check('redact: printing before Done gives out no picture', !Buffer.from(pdf, 'base64').includes('/Subtype /Image'), `${pdf.length} bytes`);
@@ -1006,18 +1026,18 @@ try {
     await drag(150, 130, 150, 130);
     await pull('se', 100, 60);
     const grown = await saved('png', [[104, 104], [296, 216], [304, 150], [150, 224]]);
-    check('mark up: a corner sizes a redaction', grown[0] === '479dea' && grown[1] === '479dea' && grown[2] === blue && grown[3] === blue, grown.join(' '));
+    check('mark up: a corner sizes a redaction', covered(grown[0], grown[1]) && grown[2] === blue && grown[3] === blue, grown.join(' '));
     await pull('nw', 100, 60);
     const trimmed = await saved('png', [[196, 156], [204, 164], [296, 216]]);
-    check('mark up: the opposite corner stays put', trimmed.join() === [blue, '479dea', '479dea'].join(), trimmed.join(' '));
+    check('mark up: the opposite corner stays put', trimmed[0] === blue && covered(trimmed[1], trimmed[2]), trimmed.join(' '));
     await click('.undo');
     await click('.undo');
     const back = await saved('png', [[196, 156], [204, 164]]);
-    check('mark up: each sizing is one step to undo', back.join() === ['479dea', blue].join(), back.join(' '));
+    check('mark up: each sizing is one step to undo', covered(back[0]) && back[1] === blue, back.join(' '));
     await drag(150, 130, 150, 130);
     await pull('se', -100, -60);
     const kept = await saved('png', [[110, 110]]);
-    check('mark up: a redaction sized down to nothing comes back', await marks() === 1 && kept[0] === '479dea', kept.join());
+    check('mark up: a redaction sized down to nothing comes back', await marks() === 1 && covered(kept[0]), kept.join());
     await click('.undo');
     await click('[data-tool="redact"]');
     await drag(100, 100, 118, 118);
@@ -1205,8 +1225,8 @@ try {
     await click('.done');
     const during = await evaluate(viewer, `[${$('.tools')}.hidden, !!${$('.shot.unsettled')}, !!${$('.marks canvas')}].join()`);
     await waitFor(() => evaluate(viewer, `!${$('.marks canvas')}`), 'the marked picture');
-    const covered = await onShow([[304, 104]]);
-    check('Done: the tools go at once, the capture stays held back until redacted', during === 'true,true,true' && covered[0] === '479dea', `${during} ${covered}`);
+    const after = await onShow([[304, 104]]);
+    check('Done: the tools go at once, the capture stays held back until redacted', during === 'true,true,true' && covered(...after), `${during} ${after}`);
     await press('e');
     await waitFor(() => evaluate(viewer, `!${$('.tools')}.hidden`), 'the tools, by key');
     await clean();
@@ -1225,10 +1245,10 @@ try {
         await click('.undo');
       }
       if (width >= 1000) {
-        const rows = await evaluate(viewer, `new Set([...document.querySelectorAll('.tools button')].map((b) => Math.round(b.getBoundingClientRect().top))).size`);
+        const rows = await evaluate(viewer, `new Set([...document.querySelectorAll('.dock button')].map((b) => Math.round(b.getBoundingClientRect().top))).size`);
         check(`mark up: the tools take one row, ${width} wide`, rows === 1, `${rows} rows`);
       }
-      check(`mark up: the bar keeps its height, ${width} wide`, new Set(tops).size === 1, [...new Set(tops)].join());
+      check(`mark up: the picture stays put, ${width} wide`, new Set(tops).size === 1, [...new Set(tops)].join());
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
     await sleep(200);
@@ -1262,7 +1282,7 @@ try {
     const want = `${200 * DPR}x${200 * DPR}`;
     check('crop: the file is the size kept', dims((await file('png')).bytes) === want, want);
     const cut = await saved('png', [[2, 2], [2, 38], [2, 42], [60, 70], [45, 70], [60, 102]]);
-    check('crop: what is kept is exact, marks included', cut.join() === ['ff0000', 'ff0000', blue, '479dea', blue, blue].join(), cut.join(' '));
+    check('crop: what is kept is exact, marks included', covered(cut[3]) && cut.toSpliced(3, 1).join() === ['ff0000', 'ff0000', blue, blue, blue].join(), cut.join(' '));
     await evaluate(viewer, `${$('.marks')}.focus()`);
     await press('Enter');
     check('crop: Enter after cropping keeps that crop', dims((await file('png')).bytes) === want);
@@ -1337,7 +1357,7 @@ try {
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 4 }, viewer);
     await said('Copied');
     const inCopy = await evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(copied), [[104, 104], [196, 156], [96, 120]]); })()`);
-    check('copy: Cmd+C copies the edited picture and says so', inCopy.join() === ['479dea', '479dea', blue].join(), inCopy.join(' '));
+    check('copy: Cmd+C copies the edited picture and says so', covered(inCopy[0], inCopy[1]) && inCopy[2] === blue, inCopy.join(' '));
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4 }, viewer);
     for (let i = 0; i < 5; i++) await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4, autoRepeat: true }, viewer);
     await downloaded(out, /\.png$/);
@@ -1355,7 +1375,7 @@ try {
     await waitFor(() => evaluate(viewer, 'sizes.length === 2'), 'both copies');
     await said('Copied');
     const late = await evaluate(viewer, `(async () => { ${READ} return read(await createImageBitmap(copied), [[504, 64]]); })()`);
-    check('copy: pressed again after a late redaction, the last copy has it', late[0] === '479dea', late.join());
+    check('copy: pressed again after a late redaction, the last copy has it', covered(late[0]), late.join());
     await click('.undo');
     await evaluate(viewer, `navigator.clipboard.write = async ([item]) => { await item.getType('image/png'); copies++; }; copies = 1; 0`);
 
@@ -1395,7 +1415,7 @@ try {
     };
     await reload();
     const again = await onShow([[104, 104], [196, 156], [96, 120], [300, 90]]);
-    check('reload: the edited picture is what comes back', again[0] === '479dea' && again[1] === '479dea' && again[2] === blue && again[3] === green, again.join(' '));
+    check('reload: the edited picture is what comes back', covered(again[0], again[1]) && again[2] === blue && again[3] === green, again.join(' '));
     await open();
     check('reload: the marks can still be changed', await marks() === 3);
     await click('[data-tool="select"]');
@@ -1416,7 +1436,7 @@ try {
     await click('[data-tool="redact"]');
     await drag(100, 100, 200, 160);
     // Cannot be read while one picture is swapped for the other, so look again.
-    const there = () => evaluate(twin, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), [[104, 104]]); })()`).then(([c]) => c === '479dea', () => false);
+    const there = () => evaluate(twin, `(async () => { ${READ} return read(await createImageBitmap(${$('main img')}), [[104, 104]]); })()`).then(([c]) => covered(c), () => false);
     const followed = await waitFor(there, 'the other tab to follow', 5000).catch(() => false);
     check('two tabs: a redaction in one shows in the other', followed);
     await evaluate(twin, `${$('.markup')}.click()`);
@@ -1425,7 +1445,7 @@ try {
     await sleep(300);
     await cdp.send('Target.closeTarget', { targetId: twinId });
     await reload();
-    check('two tabs: a stray click in the other leaves it there', (await onShow([[104, 104]]))[0] === '479dea');
+    check('two tabs: a stray click in the other leaves it there', covered(...await onShow([[104, 104]])));
     await open();
     await click('[data-tool="select"]');
     await drag(150, 130, 150, 130);
@@ -1441,7 +1461,7 @@ try {
     await click('[data-tool="redact"]');
     await drag(400, 100, 500, 160);
     const actual = await saved('png', [[404, 104], [496, 156], [396, 120], [504, 120]]);
-    check('edit at 100%, scrolled: lands where it was drawn', actual.join() === ['479dea', '479dea', blue, blue].join(), actual.join(' '));
+    check('edit at 100%, scrolled: lands where it was drawn', covered(actual[0], actual[1]) && actual[2] === blue && actual[3] === blue, actual.join(' '));
     await click('.undo');
     await leave();
     await click('[data-zoom="fit"]');
@@ -1460,7 +1480,7 @@ try {
     check('redact: lands where it was drawn in a shrunk picture', scaled[0] !== blue && scaled[1] !== blue && scaled[2] === blue && scaled[3] === blue, `${shrunk.toFixed(2)}: ${scaled.join(' ')}`);
     for (const width of [760, 560, 400]) {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: DPR, mobile: false }, viewer);
-      const over = await evaluate(viewer, `[...document.querySelectorAll('header button, header input')].filter((b) => b.checkVisibility() && (b.getBoundingClientRect().right > innerWidth + 0.5 || b.getBoundingClientRect().left < 0)).length`);
+      const over = await evaluate(viewer, `[...document.querySelectorAll('header button, header input, .tools button, .tools input')].filter((b) => b.checkVisibility() && (b.getBoundingClientRect().right > innerWidth + 0.5 || b.getBoundingClientRect().left < 0)).length`);
       check(`mark up: every tool on screen at ${width} px`, over === 0, `${over} cut off`);
     }
     await shoot(viewer, 'viewer-markup-narrow');
@@ -1683,7 +1703,6 @@ try {
   if (want('modes')) {
     const worker = await attach((await targets()).find((t) => t.type === 'service_worker' && t.url.includes(extId)).targetId);
     const start = (popupSession) => evaluate(popupSession, `void chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => chrome.runtime.sendMessage({ type: 'capture', mode: 'full', tabId: t.id }))`);
-    const made = (seen) => async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#'));
 
     // The tab closes while its picture is being encoded. A very long page, so
     // it is also scaled down, which the viewer has to say.
@@ -1739,7 +1758,7 @@ try {
       };
     })()`);
     await start(reloading.popupSession);
-    const reloaded = await waitFor(async () => (await made(reloading.seen)()) ? 'a picture' : (await extensionError()) !== 'PageCensor' && extensionError(), 'the end').catch(() => 'no error reported');
+    const reloaded = await waitFor(async () => { if (await made(reloading.seen)()) return 'a picture'; const t = await extensionError(); return t !== 'PageCensor' && t; }, 'the end').catch(() => 'no error reported');
     check('page reloaded mid-capture: stops and says so', /navigated away/.test(reloaded), reloaded);
 
     // A worker killed mid-capture leaves a percentage; the next one clears it.
@@ -1910,9 +1929,9 @@ try {
     const { page, popupSession, seen } = await openPopup('/long');
     const send = (code) => evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => ${code})`);
     await send("chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['src/area.js'] }).then(() => 1)");
-    await waitFor(() => evaluate(page, 'document.documentElement.lastElementChild.tagName === "DIV"'), 'area overlay');
+    await overlay(page);
     await send("void chrome.runtime.sendMessage({ type: 'capture', mode: 'visible', tabId: t.id })");
-    const target = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer');
+    const target = await waitFor(made(seen), 'viewer');
     const viewer = await attach(target.targetId);
     await waitFor(() => evaluate(viewer, 'document.querySelector("main img")?.naturalWidth > 0'), 'image');
     const [, , colors] = await sample(viewer, [[20, 300 * DPR]]);
@@ -1923,7 +1942,6 @@ try {
 
   // A page that deletes the overlay must not lock area capture until reload.
   if (want('modes')) {
-    const overlay = (page) => waitFor(() => evaluate(page, 'document.documentElement.lastElementChild.tagName === "DIV"'), 'area overlay');
     const { viewer } = await capture('/long', 'area', async (page) => {
       await overlay(page);
       await evaluate(page, 'document.documentElement.lastElementChild.remove()');

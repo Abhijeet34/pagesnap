@@ -48,7 +48,6 @@
   --hw-space-24: 1.6rem;
   --hw-space-32: 2.1333rem;
   --hw-control-h: 2.1333rem;
-  --hw-control-h-lg: 2.6667rem;
   --hw-radius-sm: 4px;
   --hw-radius-md: 6px;
   --hw-radius-lg: 10px;
@@ -60,13 +59,13 @@
   --hw-text-md: 1rem;
   --hw-text-lg: 1.1333rem;
   --hw-text-2xl: 1.8667rem;
-  --hw-leading-snug: 1.3;
+  --hw-text-4xl: 3.7333rem;
+  /* Archivo's width axis: wide for what a surface is called. */
+  --hw-wide: 118%;
   --hw-leading: 1.5;
   --hw-font-sans: Archivo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --hw-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  --hw-duration-fast: 120ms;
-  --hw-duration-slow: 320ms;
   --hw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --hw-z-dropdown: 300;
 }

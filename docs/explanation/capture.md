@@ -35,7 +35,8 @@ A redaction cannot be turned, as a slanted edge would only half cover the pixels
 `E` opens Edit, and in it one key picks each tool: `V` Select, `C` Crop, `R` Redact, `H` Highlight, `A` Arrow, `B` Box, `D` Draw, `T` Text and `N` Steps.
 Without a pointer, Enter places a mark, the arrow keys move it, with Shift they size it, and `[` and `]` turn it; freehand drawing needs a pointer.
 
-A redaction replaces every pixel it covers with a shade of the page around it, taken only from pixels that stay visible.
+A redaction replaces every pixel it covers with a mosaic in shades of the page around it, taken only from pixels that stay visible.
+It looks pixelated but is a fixed pattern, not the hidden pixels made coarse, so there is nothing in it to recover.
 Its shade can be made stronger or fainter, which never changes what is under it: that is gone at every setting.
 There is no blur or pixelate option, because [text hidden that way can be recovered](https://petsymposium.org/popets/2016/popets-2016-0047.php).
 To tint something that should stay readable, use Highlight.
