@@ -1,7 +1,7 @@
-import { alphaOf, blendOf, boundsOf, canTurn, cropOf, drawMark, flatten, frameOf, handlesOf, isAt, keptOf, middleOf, resized, sizeOf, surround, turned } from './marks.js';
+import { alphaOf, blendOf, boundsOf, canTurn, cropOf, drawMark, edgeOf, flatten, frameOf, handlesOf, isAt, keptOf, middleOf, resized, sizeOf, surround, turned } from './marks.js';
 
 const HINTS = {
-  select: 'Click a mark to move, size or turn it.',
+  select: 'Click a mark to move, size or turn it. The . key picks the next one.',
   crop: 'Drag around what to keep. The rest is left out.',
   redact: 'Drag over what nobody should see. Every copy has it erased.',
   highlight: 'Drag over what should stand out.',
@@ -29,7 +29,8 @@ const PICKED_OTHER = 'Drag moves it, corners size it, the dot turns it.';
 // beside it, so that a reload shows the marked picture too.
 // `onPicture` hears the size of the picture on show, which a crop changes, and
 // `save` the marks to store.
-export function setupMarkup(shot, img, onPicture, save) {
+// `during` runs a job, saying what it is if it takes a while.
+export function setupMarkup(shot, img, onPicture, save, during) {
   const toggle = document.querySelector('.markup');
   const bar = document.querySelector('header');
   const strip = document.querySelector('.tools');
@@ -364,6 +365,7 @@ export function setupMarkup(shot, img, onPicture, save) {
     el.style.left = `${from[0] / shot.width * 100}%`;
     el.style.top = `${from[1] / shot.height * 100}%`;
     el.style.color = mark?.color ?? ink(color);
+    el.style.setProperty('--edge', edgeOf(el.mark?.color ?? ink(color)));
     el.style.rotate = `${mark?.angle ?? 0}rad`;
     el.addEventListener('keydown', (e) => {
       if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
@@ -379,6 +381,12 @@ export function setupMarkup(shot, img, onPicture, save) {
     el.focus({ preventScroll: true });
     el.select();
   };
+
+  // Whether a press there takes hold of the picked mark. While drawing, a filled
+  // one ends at its edge: a press just outside starts the next line's cover, and
+  // must not drag this one off what it hides.
+  const holds = (point) => selected && selected !== fresh
+    && isAt(selected, point, tool !== 'select' && ['redact', 'highlight'].includes(selected.kind) ? 0 : onScreen(6), scale, tool === 'select');
 
   layer.addEventListener('pointerdown', (e) => {
     // One finger or button at a time: a second would orphan the first's mark.
@@ -405,7 +413,7 @@ export function setupMarkup(shot, img, onPicture, save) {
     else if (tool === 'crop') {
       if (crop && isAt(crop, point, 0, scale)) pick(crop);
       else start();
-    } else if (selected && selected !== fresh && isAt(selected, point, onScreen(6), scale, tool === 'select')) pick(selected);
+    } else if (holds(point)) pick(selected);
     else if (tool === 'select') pick(under(point, true));
     else if (tool === 'text' || tool === 'step') {
       const there = under(point);
@@ -429,7 +437,7 @@ export function setupMarkup(shot, img, onPicture, save) {
     if (!gesture && !typing) {
       // What a press would take hold of.
       const point = at(e);
-      const held = selected && selected !== fresh && selected.kind !== 'crop' && isAt(selected, point, onScreen(6), scale, tool === 'select');
+      const held = selected?.kind !== 'crop' && holds(point);
       const there = held || tool === 'crop' ? null : under(point, tool === 'select');
       layer.style.cursor = held ? 'move' : there ? 'pointer' : '';
     }
@@ -500,11 +508,25 @@ export function setupMarkup(shot, img, onPicture, save) {
       if (tiny(next) || alike(next, selected)) return;
       remember();
       swap(next);
-      // Clear of the bars, which stay at the top and the bottom.
-      outline.style.scrollMarginTop = `${bar.offsetHeight + 8}px`;
-      outline.style.scrollMarginBottom = `${innerHeight - strip.getBoundingClientRect().top + 8}px`;
-      outline.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      reveal();
+    } else if (e.key === '.' || e.key === ',') {
+      const drawn = marks.filter((m) => m.kind !== 'crop');
+      if (!drawn.length) return;
+      e.preventDefault();
+      const from = drawn.indexOf(selected);
+      const i = e.key === '.' ? (from + 1) % drawn.length : (Math.max(from, 0) - 1 + drawn.length) % drawn.length;
+      use('select');
+      selected = drawn[i];
+      refresh();
+      reveal();
+      note.textContent = `${strip.querySelector(`[data-tool="${selected.kind}"] span`).textContent}, ${i + 1} of ${drawn.length}. ${note.textContent}`;
     }
+  };
+  // Clear of the bars, which stay at the top and the bottom.
+  const reveal = () => {
+    outline.style.scrollMarginTop = `${bar.offsetHeight + 8}px`;
+    outline.style.scrollMarginBottom = `${innerHeight - strip.getBoundingClientRect().top + 8}px`;
+    outline.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
   layer.addEventListener('dblclick', (e) => {
@@ -613,7 +635,7 @@ export function setupMarkup(shot, img, onPicture, save) {
     outline.hidden = true;
     toggle.focus({ preventScroll: true });
     try {
-      await showResult();
+      await during('Finishing the picture…', showResult);
     } catch (e) {
       // Marking up again, with the marks on screen: nothing is lost or let out.
       console.error(e);

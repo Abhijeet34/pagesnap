@@ -233,6 +233,9 @@ const isLight = ([r, g, b]) => r * 0.299 + g * 0.587 + b * 0.114 > 128;
 // darkens a light page and lights up a dark one.
 export const blendOf = (mark) => (mark.kind !== 'highlight' ? 'normal' : isLight(mark.base ?? [255, 255, 255]) ? 'multiply' : 'screen');
 
+// An edge the other way from the colour keeps a mark legible on any page.
+export const edgeOf = (color) => (Number(/^oklch\(([\d.]+)/.exec(color)?.[1]) > 0.8 ? '#000' : '#fff');
+
 function shape(ctx, mark, scale) {
   if (mark.kind === 'highlight') {
     const { x, y, w, h } = outwards([mark.from, mark.to]);
@@ -241,8 +244,7 @@ function shape(ctx, mark, scale) {
     ctx.fillRect(x, y, w, h);
     return;
   }
-  // An edge the other way from the colour keeps a mark legible on any page.
-  const halo = Number(/^oklch\(([\d.]+)/.exec(mark.color)?.[1]) > 0.8 ? '#000' : '#fff';
+  const halo = edgeOf(mark.color);
   ctx.fillStyle = ctx.strokeStyle = halo;
   scale *= sizeOf(mark);
   if (mark.kind === 'text') {

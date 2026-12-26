@@ -46,7 +46,7 @@
     </div>
   </header>
   <main class="stage">
-    <div class="shot"><img alt=""><div class="marks" role="application" tabindex="-1" aria-label="Marks on the screenshot. Enter places one, arrows move it, Shift and arrows size it, the square brackets turn it, Delete removes it."><div class="sheet-of-marks"></div><div class="selected" hidden><i></i><i></i><i></i><i></i><b data-handle="turn" title="Turn. Hold Shift for steps of 15 degrees"></b></div></div><p class="print-note">Press Done in Edit, then print.</p></div>
+    <div class="shot"><img alt=""><div class="marks" role="application" tabindex="-1" aria-label="Marks on the screenshot. Enter places one, arrows move it, Shift and arrows size it, the square brackets turn it, Delete removes it. The full stop and the comma pick the next and the previous one."><div class="sheet-of-marks"></div><div class="selected" hidden><i></i><i></i><i></i><i></i><b data-handle="turn" title="Turn. Hold Shift for steps of 15 degrees"></b></div></div><p class="print-note">Finish editing, then print once the picture is ready.</p></div>
   </main>
   <div class="tools" role="group" aria-label="Edit" hidden>
     <div class="options">
@@ -62,8 +62,8 @@
         <button data-color="blue" aria-pressed="false" aria-label="Blue" title="Blue"></button>
         <button data-color="green" aria-pressed="false" aria-label="Green" title="Green"></button>
         <button data-color="yellow" aria-pressed="false" aria-label="Yellow" title="Yellow"></button>
-        <button data-color="black" aria-pressed="false" aria-label="Black" title="Black"></button>
         <button data-color="white" aria-pressed="false" aria-label="White" title="White"></button>
+        <button data-color="black" aria-pressed="false" aria-label="Black" title="Black"></button>
       </div>
     </div>
     <div class="dock">
@@ -95,12 +95,12 @@
   <p class="said" role="status"></p>
   <dialog class="sheet" aria-labelledby="share-title">
     <h2 id="share-title">Share link</h2>
-    <p class="hint">Send it to one person. Keep this tab open until it’s sent.</p>
+    <p class="hint">Send it to one person. Keep this window open until it’s sent.</p>
     <div class="link-row">
       <input class="link" readonly aria-label="Share link" spellcheck="false">
       <button class="copy-link" autofocus><span>Copy link</span></button>
     </div>
-    <p class="share-status" role="status" aria-live="polite"><span class="dot"></span><span class="text"></span><span class="timer"></span></p>
+    <div class="share-line"><p class="share-status" role="status" aria-live="polite"><span class="dot"></span><span class="text"></span></p><span class="timer"></span></div>
     <form class="request" id="request" hidden>
       <label for="code">Ask them for the 4-digit code on their screen, then type it here.</label>
       <input class="code" id="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" aria-describedby="code-hint">

@@ -794,6 +794,20 @@ try {
     const actual = await css('[i.getBoundingClientRect().width * devicePixelRatio, document.querySelector("[data-zoom=actual]").getAttribute("aria-pressed")]');
     check('viewer 100%: one image pixel per device pixel', Math.abs(actual[0] - nw) <= 1 && actual[1] === 'true', `${actual[0]} device px for ${nw} px`);
     await evaluate(viewer, 'document.querySelector("[data-zoom=fit]").click()');
+    // A click to zoom keeps what was clicked under the pointer.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 600, height: 600, deviceScaleFactor: DPR, mobile: false }, viewer);
+    await waitFor(offered, 'the two sizes again', 5000);
+    const drift = await css(`(() => {
+      scrollTo(0, 400);
+      const at = () => { const r = i.getBoundingClientRect(); return (300 - r.top) / r.height; };
+      const was = at();
+      i.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 300, clientY: 300 }));
+      const drifted = Math.abs(at() - was) * i.getBoundingClientRect().height;
+      document.querySelector('[data-zoom=fit]').click();
+      return drifted;
+    })()`);
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, viewer);
+    check('viewer: a click to zoom keeps its place', drift < 2, `${drift} px off`);
     // The stage's own box, not clientWidth: at 1.5x it is 1478 device px, or
     // 985.33 css px, which clientWidth rounds to an integer, 985, just below the image
     // that exactly fills it. The stage has no side padding, so its box is
@@ -955,6 +969,8 @@ try {
     // A copy taken while still typing holds the words on the screen.
     const grid = Array.from({ length: 400 }, (_, i) => [300 + (i % 40) * 2, 100 + Math.floor(i / 40) * 2]);
     const typed = await saved('png', grid);
+    const saves = await evaluate(viewer, `(() => { const e = new KeyboardEvent('keydown', { key: 's', metaKey: true, repeat: true, bubbles: true, cancelable: true }); (${$('.typing')} ?? document.body).dispatchEvent(e); return e.defaultPrevented; })()`);
+    check('mark up: Cmd+S never opens the browser\'s own Save', saves);
     check('mark up: text is in the file, even unfinished', await marks() === 1 && typed.some((c) => c !== blue), `${typed.filter((c) => c !== blue).length} of 400 points`);
 
     await click('[data-tool="arrow"]');
@@ -1031,6 +1047,21 @@ try {
       const [x, y] = await evaluate(viewer, `(() => { const a = ${$('main img')}.getBoundingClientRect(); const b = document.querySelector('.marks [data-handle="${handle}"]').getBoundingClientRect(); return [b.x + b.width / 2 - a.x, b.y + b.height / 2 - a.y]; })()`);
       await drag(x, y, x + dx, y + dy);
     };
+    await click('[data-tool="select"]');
+    await drag(150, 130, 150, 130);
+    // A second cover begun just below a picked one leaves the first in place.
+    await click('[data-tool="redact"]');
+    await drag(100, 300, 200, 320);
+    await drag(110, 324, 190, 340);
+    const lines = await saved('png', [[150, 304], [150, 336]]);
+    check('redact: starting the next line does not move the last cover', await marks() === 3 && covered(...lines), `${await marks()} marks ${lines.join(' ')}`);
+    await press('.');
+    const first = await evaluate(viewer, `[${$('.note')}.textContent, ${$('.marks .selected')}.hidden].join('|')`);
+    await press(',');
+    const last = await evaluate(viewer, `${$('.note')}.textContent`);
+    check('mark up: marks are picked in turn from the keyboard', first.startsWith('Redact, 1 of 3.') && first.endsWith('false') && last.startsWith('Redact, 3 of 3.'), `${first} / ${last}`);
+    await click('.undo');
+    await click('.undo');
     await click('[data-tool="select"]');
     await drag(150, 130, 150, 130);
     await pull('se', 100, 60);
@@ -1585,6 +1616,11 @@ try {
 
     // Decline: a second link, and the recipient is turned away.
     await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
+    check('share: closing after it was sent raises no alarm', !(await evaluate(sender, 'document.querySelector(".said").textContent')).startsWith('Sharing stopped'));
+    await openShare();
+    await evaluate(sender, 'document.querySelector(".sheet").close()');
+    const cut = await waitFor(() => evaluate(sender, 'document.querySelector(".said").textContent'), 'a word on it', 3000).catch(() => 'nothing said');
+    check('share: closing the dialog says the link is dead', cut.startsWith('Sharing stopped'), cut);
     const secondLink = await openShare();
     const second = await openReceiver(secondLink);
     await waitFor(() => evaluate(sender, '!document.querySelector(".request").hidden'), 'second request', 20_000);
@@ -1611,6 +1647,9 @@ try {
     const keyless = await waitFor(() => evaluate(bare, '(h => h && h !== "Receiving a screenshot" && h)(document.querySelector("h1")?.textContent)'), 'keyless page')
       .catch(() => evaluate(bare, 'document.querySelector("h1")?.textContent'));
     check('share: a link without its key says so', keyless === 'This link is incomplete', keyless);
+    await evaluate(bare, `location.hash = '${'B'.repeat(43)}'`);
+    const pasted = await waitFor(() => evaluate(bare, 'document.querySelector("h1")?.textContent === "Receiving a screenshot" && location.hash === ""'), 'the pasted link', 5000).catch(() => false);
+    check('share: a good link pasted into the same tab opens', pasted);
     await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
     const old = await openReceiver(link.replace(/#.*/, `#${'A'.repeat(22)}`));
     await sleep(500);

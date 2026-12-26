@@ -9,7 +9,7 @@
 
   const host = document.createElement('div');
   // Has to sit above any page content, so it takes the top of the int32 range.
-  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;';
+  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;touch-action:none;';
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = `
     <style>
@@ -94,5 +94,17 @@
     chrome.runtime.sendMessage({ type: 'area-selected', rect, viewportWidth: innerWidth });
   });
 
+  // The system took the finger or the pen away halfway: ready for another try.
+  host.addEventListener('pointercancel', () => {
+    start = rect = null;
+    box.style.display = size.style.display = 'none';
+    shade.style.display = hint.style.display = '';
+  });
+
   addEventListener('keydown', onKey, true);
+  // A focused frame would keep Esc to itself.
+  if (document.activeElement?.tagName === 'IFRAME') {
+    document.activeElement.blur();
+    window.focus();
+  }
 })();

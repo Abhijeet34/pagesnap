@@ -210,7 +210,7 @@ svg.icon {
 /* Cut at the picture's edge, as the file is. No z-index: a stacking context
    here would stop a highlight from blending with the picture. */
 .sheet-of-marks { position: absolute; inset: 0; overflow: hidden; }
-.marks.on { pointer-events: auto; cursor: crosshair; touch-action: none; user-select: none; }
+.marks.on { pointer-events: auto; cursor: crosshair; touch-action: pinch-zoom; user-select: none; }
 /* Ink, so that it is not taken for the outline of something picked. */
 .marks:focus-visible { outline: 3px solid var(--ink); outline-offset: 0; }
 /* What is picked has an outline of its own. */
@@ -240,8 +240,8 @@ svg.icon {
 .marks .selected [data-handle="ne"]::after { inset: var(--out) var(--out) 0 0; }
 .marks .selected [data-handle="sw"]::after { inset: 0 0 var(--out) var(--out); }
 .marks .selected [data-handle="se"]::after { inset: 0 var(--out) var(--out) 0; }
-/* While drawing, a smaller one: the next mark may start close by. */
-.marks:not([data-tool="select"], [data-tool="crop"]) .selected i { --reach: -4px; --out: -6px; }
+/* While drawing, only the dot: the next mark may start close by. */
+.marks:not([data-tool="select"], [data-tool="crop"]) .selected i { --reach: -4px; --out: 0px; }
 /* An arrow has no box, only its two ends. */
 .marks .selected.line { outline: none; }
 .marks .selected b { top: -24px; left: 50%; border-radius: 50%; cursor: grab; }
@@ -264,6 +264,9 @@ svg.icon {
   font-weight: 600;
   line-height: 1.3;
   user-select: text;
+  /* The edge it has in the picture (drawMark). */
+  -webkit-text-stroke: 0.225em var(--edge);
+  paint-order: stroke fill;
 }
 
 /* A PDF could keep the capture under its marks as a picture of its own. */
@@ -381,15 +384,10 @@ svg.icon {
   font: 12px var(--mono);
 }
 
-.share-status {
-  display: flex;
-  gap: var(--space-8);
-  align-items: center;
-  margin: var(--space-12) 0 0;
-}
-
-.share-status .text { flex: 1; }
-.share-status .timer { font-variant-numeric: tabular-nums; }
+.share-line, .share-status { display: flex; gap: var(--space-8); align-items: center; }
+.share-line { justify-content: space-between; margin-top: var(--space-12); }
+.share-status { margin: 0; }
+.timer { font-variant-numeric: tabular-nums; }
 .dot { width: 8px; height: 8px; background: var(--ink); }
 .share-status.live .dot { animation: pulse 1.6s var(--ease-out) infinite; }
 .share-status.error { color: var(--danger); }

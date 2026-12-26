@@ -3,8 +3,9 @@ import { RECEIVER_URL } from './config.js';
 
 const EXPIRES_MS = 10 * 60 * 1000;
 
-// `current` gives the image to send, marks painted in.
-export function setupShare(current) {
+// `current` gives the image to send, marks painted in; `say` tells the sender
+// what happened once the dialog is gone.
+export function setupShare(current, say) {
   const button = document.querySelector('.share');
   button.hidden = false;
 
@@ -13,7 +14,7 @@ export function setupShare(current) {
   const copyLink = sheet.querySelector('.copy-link');
   const status = sheet.querySelector('.share-status');
   const statusText = status.querySelector('.text');
-  const timer = status.querySelector('.timer');
+  const timer = sheet.querySelector('.timer');
   const request = sheet.querySelector('.request');
   const code = sheet.querySelector('.code');
   const codeHint = sheet.querySelector('.code-hint');
@@ -79,11 +80,11 @@ export function setupShare(current) {
     } else if (s.state === 'sending') {
       // The limit is on finding a recipient; a slow transfer may outlast it.
       clearInterval(countdown);
-      timer.textContent = '';
+      timer.textContent = `${Math.round(s.value * 100)}%`;
       request.hidden = true;
       bar.hidden = false;
       fill.style.transform = `scaleX(${s.value})`;
-      setStatus(`Sending ${Math.round(s.value * 100)}%`, { live: true });
+      if (statusText.textContent !== 'Sending') setStatus('Sending', { live: true });
     } else if (s.state === 'failed') {
       end();
       bar.hidden = true;
@@ -175,13 +176,16 @@ export function setupShare(current) {
   });
   sheet.querySelector('.decline').addEventListener('click', () => pending?.decline());
 
-  const close = () => {
+  const live = () => Boolean(session || starting);
+  stopButton.addEventListener('click', () => sheet.close());
+  // Esc closes the dialog natively; sharing stops with it, and a link already
+  // passed on is dead, so that is said.
+  sheet.addEventListener('close', () => {
+    const cut = live();
     end();
-    sheet.close();
-  };
-  stopButton.addEventListener('click', close);
-  // Esc closes the dialog natively; sharing stops with it.
-  sheet.addEventListener('close', () => end());
+    if (cut) say('Sharing stopped. The link no longer works.', { error: true });
+  });
+  addEventListener('beforeunload', (e) => { if (live()) e.preventDefault(); });
   // Leaving the page ends the share; the recipient sees the link as closed.
   addEventListener('pagehide', () => end());
 }

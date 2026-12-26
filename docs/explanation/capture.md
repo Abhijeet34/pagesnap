@@ -27,13 +27,15 @@ Edit draws on the capture: redactions, highlights, arrows, boxes, freehand lines
 A click with Steps places the next number, and taking one out renumbers the rest.
 The colour and size last chosen are remembered in this browser.
 A mark just drawn is picked, whatever tool is on: drag it to move it, a corner or an arrow's end to size it, the dot to turn it, and Delete removes it.
-A click on another mark picks that one, and a double-click on text changes its words.
+A click on another mark picks that one, `.` and `,` step through them, and a double-click on text changes its words.
+While Redact or Highlight is on, only a press inside the picked cover moves it, so the next one can start right beside it.
 A freehand stroke shows its corners only once clicked, so the next stroke of a word can start on it.
 After Done, a click on a mark in the picture opens Edit again with it picked.
 A redaction cannot be turned, as a slanted edge would only half cover the pixels along it.
 `⌘Z` or `Ctrl+Z` undoes.
 `E` opens Edit, and in it one key picks each tool: `V` Select, `C` Crop, `R` Redact, `H` Highlight, `A` Arrow, `B` Box, `D` Draw, `T` Text and `N` Steps.
 Without a pointer, Enter places a mark, the arrow keys move it, with Shift they size it, and `[` and `]` turn it; freehand drawing needs a pointer.
+On a touchscreen, one finger draws and two scroll.
 
 A redaction replaces every pixel it covers with a mosaic in shades of the page around it, taken only from pixels that stay visible.
 It looks pixelated but is a fixed pattern, not the hidden pixels made coarse, so there is nothing in it to recover.

@@ -40,6 +40,7 @@ main:has(.result:not([hidden])) { width: fit-content; min-width: min(860px, 100%
 
 h1 { margin: 0 0 var(--space-4); font-size: var(--text-xl); letter-spacing: -0.02em; font-weight: 700; line-height: 1.3; text-wrap: balance; }
 .status { margin: 0; max-width: 56ch; }
+.percent { font-size: var(--text-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 .code-block { margin-top: 14vh; }
 .code-block p { max-width: 44ch; margin: var(--space-12) 0 0; }
 

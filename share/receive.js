@@ -6,6 +6,7 @@ const status = document.querySelector('.status');
 const codeBlock = document.querySelector('.code-block');
 const code = document.querySelector('.code');
 const covered = document.querySelector('.covered');
+const percent = document.querySelector('.percent');
 const result = document.querySelector('.result');
 
 const secret = location.hash.slice(1);
@@ -13,11 +14,15 @@ const secret = location.hash.slice(1);
 // history keeps the visit as it was opened; what protects that copy is that a
 // link stops working once used, stopped or expired.
 history.replaceState(null, '', location.pathname + location.search);
+// Another link pasted into this tab changes only the part after #, which loads
+// nothing by itself.
+addEventListener('hashchange', () => { if (location.hash) location.reload(); });
 
 function fail(heading, text) {
   title.textContent = heading;
   status.textContent = text;
   codeBlock.hidden = true;
+  percent.textContent = '';
   covered.style.setProperty('--arrived', 0);
 }
 
@@ -44,9 +49,11 @@ if (revisited && !secret) {
       } else if (s.state === 'receiving') {
         codeBlock.hidden = true;
         covered.style.setProperty('--arrived', s.value);
-        status.textContent = `Receiving ${Math.round(s.value * 100)}%`;
+        percent.textContent = `${Math.round(s.value * 100)}%`;
+        if (status.textContent !== 'Receiving') status.textContent = 'Receiving';
       } else if (s.state === 'received') {
         const url = URL.createObjectURL(s.blob);
+        percent.textContent = '';
         covered.classList.add('open');
         title.textContent = 'Screenshot received';
         status.textContent = `Code ${s.code}. Download it to keep it; closing this tab discards it.`;
