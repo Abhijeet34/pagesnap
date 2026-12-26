@@ -47,7 +47,7 @@ globalThis.__pagesnap = (() => {
   // in a closed menu or further along a carousel, would be waited for in vain.
   const shown = new WeakSet();
   const viewer = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) shown.add(e.target); });
-  const watchImages = () => { for (const img of document.images) if (!img.complete) viewer.observe(img); };
+  const watchImages = () => { for (const img of document.images) if (img.loading === 'lazy' && !img.complete) viewer.observe(img); };
   const coming = (img) => !img.complete && (img.loading === 'lazy' ? shown.has(img) : img.getClientRects().length > 0);
   const inView = (el) => {
     const r = el.getBoundingClientRect();

@@ -108,6 +108,11 @@ export function putMarks(id, list) {
   }));
 }
 
+// Two captures on one tab would scroll it against each other, whichever of the
+// extension's pages runs them. `job` gets null when there is one already; the
+// browser lets go by itself if a holder dies.
+export const holdTab = (tabId, job) => navigator.locks.request(`tab:${tabId}`, { ifAvailable: true }, job);
+
 // Area selection is armed by the popup or a shortcut and consumed by the one
 // selection that follows. chrome.storage.session is out of reach of content
 // scripts by default, so a page cannot arm a capture of itself.

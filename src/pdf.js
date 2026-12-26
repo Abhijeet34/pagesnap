@@ -1,24 +1,7 @@
-import { pngSize } from './png.js';
+import { packedIn, pngSize } from './png.js';
 
 // The longest page a PDF may have, in points.
 const LONGEST = 14400;
-
-// A PNG's own packed pixels, where a PDF can hold them as they are: 8-bit RGB,
-// not interlaced, with no profile that would be lost. Null for any other PNG.
-async function packedIn(blob) {
-  const file = new DataView(await blob.arrayBuffer());
-  const [depth, type, interlaced] = [24, 25, 28].map((at) => file.getUint8(at));
-  if (depth !== 8 || type !== 2 || interlaced) return null;
-  const parts = [];
-  for (let at = 33; at + 8 <= file.byteLength;) {
-    const length = file.getUint32(at);
-    const name = String.fromCharCode(...[4, 5, 6, 7].map((i) => file.getUint8(at + i)));
-    if (name === 'iCCP' || name === 'tRNS') return null;
-    if (name === 'IDAT') parts.push(new Uint8Array(file.buffer, at + 8, length));
-    at += length + 12;
-  }
-  return parts.length ? new Blob(parts) : null;
-}
 
 // The picture's RGB, packed as PDF and PNG both do it: each row is stored as its
 // difference from the one above, then deflated. Read in bands, as a long

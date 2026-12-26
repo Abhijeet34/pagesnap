@@ -1,6 +1,6 @@
 import { clearError, explain } from './errors.js';
 import { pngSize, profileOf, withChunk, withScale } from './png.js';
-import { armArea, PRUNE_ALARM, pruneShots, putShot, takeArea } from './store.js';
+import { armArea, holdTab, PRUNE_ALARM, pruneShots, putShot, takeArea } from './store.js';
 
 // captureVisibleTab is limited to 2 calls per second per extension.
 const CAPTURE_GAP_MS = 550;
@@ -20,21 +20,20 @@ const WARM_SETTLE_MS = 3000;
 const BAR_WAIT_MS = 1000;
 const BAR_POLL_MS = 50;
 const MODES = ['visible', 'full', 'scroll', 'area', 'window'];
+const MOVED_ON = 'Capture stopped: the page navigated away.';
 const PINCHED = 'Pinch the page back to its normal size, then capture again.';
 // A capture that must end here, not be tried again another way.
 class Stop extends Error {}
 const EXTENSION_ORIGIN = chrome.runtime.getURL('');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Two captures on one tab would scroll it against each other.
-const busy = new Set();
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
   // Capture requests come only from the extension's own popup; a content
   // script, which shares a process with the web page, cannot start one.
   if (msg?.type === 'capture' && !sender.tab && sender.url?.startsWith(EXTENSION_ORIGIN)) {
-    run(msg.mode, msg.tabId).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: fail(e) }));
+    run(msg.mode, msg.tabId).then((error) => sendResponse(error ? { error } : { ok: true }), (e) => sendResponse({ error: fail(e) }));
     return true;
   }
   if (msg?.type === 'area-selected' && sender.tab && sender.frameId === 0) {
@@ -66,6 +65,7 @@ function fail(e) {
   return message;
 }
 
+// Answers with what went wrong once a capture was under way, if anything did.
 async function run(mode, tabId) {
   if (!MODES.includes(mode)) throw new Error(`Unknown capture mode: ${mode}`);
   clearError();
@@ -74,34 +74,31 @@ async function run(mode, tabId) {
     return;
   }
   const tab = await chrome.tabs.get(tabId);
-  refuseIfBusy(tab);
   if (mode === 'area') {
-    await armArea(tab.id);
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/area.js'] });
-    return;
+    return alone(tab, async () => {
+      await armArea(tab.id);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/area.js'] });
+    });
   }
-  await claim(tab, { visible: captureVisible, full: captureFull, scroll: captureScroll }[mode]);
+  return claim(tab, { visible: captureVisible, full: captureFull, scroll: captureScroll }[mode]);
 }
 
-function refuseIfBusy(tab) {
-  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
-}
+const alone = (tab, job) => holdTab(tab.id, (lock) => {
+  if (!lock) throw new Error('A capture is already running on this tab.');
+  return job();
+});
 
-async function claim(tab, job) {
-  refuseIfBusy(tab);
-  busy.add(tab.id);
+const claim = (tab, job) => alone(tab, async () => {
   try {
-    tab.scale = await displayScale(tab);
+    await identify(tab);
     await job(tab);
   } catch (e) {
     // Before the progress goes, which is when an open popup looks for it.
-    fail(e);
-    throw e;
+    return fail(e);
   } finally {
-    busy.delete(tab.id);
     await endProgress(tab);
   }
-}
+});
 
 // A worker that died mid-capture could not clear what it was showing.
 const started = Date.now();
@@ -142,12 +139,13 @@ async function endProgress(tab) {
 }
 
 // captureVisibleTab grabs whatever tab is showing in the window, so every grab
-// is bracketed by a check that it is still the tab being captured.
+// is bracketed by a check that it is still the tab being captured, and the page.
 async function ensureShowing(tab) {
   const now = await chrome.tabs.get(tab.id).catch(() => null);
   if (!now || !now.active || now.windowId !== tab.windowId) {
     throw new Stop('Capture stopped: the tab was switched or closed.');
   }
+  if (tab.documentId && await documentIn(tab).catch(() => null) !== tab.documentId) throw new Stop(MOVED_ON);
 }
 
 // The quota is per extension, not per capture, so every grab shares one clock.
@@ -189,14 +187,16 @@ async function redraw(blob, w, h, x = 0, y = 0) {
   }
 }
 
-// Image pixels per point on the tab's display: browser zoom is the page's own.
-// Asked before capturing, as the tab may be gone by the time it is saved. Null
-// for a page extensions cannot run in.
-async function displayScale(tab) {
+// Which document the tab shows, and image pixels per point on its display:
+// browser zoom is the page's own. Asked before capturing, as the tab may be gone
+// by the time it is saved. A page extensions cannot run in has neither.
+async function identify(tab) {
   try {
-    return await inPage(tab.id, () => devicePixelRatio) / await chrome.tabs.getZoom(tab.id);
-  } catch {
-    return null;
+    const [{ documentId, result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => devicePixelRatio });
+    tab.documentId = documentId;
+    tab.scale = result / await chrome.tabs.getZoom(tab.id);
+  } catch (e) {
+    console.info('PageCensor: capturing a page extensions cannot run in', e);
   }
 }
 
@@ -287,7 +287,7 @@ async function documentIn(tab) {
 // Where a step down the page got to. A page that came since knows nothing of
 // the capture and answers with nothing.
 function stillThere(pos) {
-  if (!pos) throw new Stop('Capture stopped: the page navigated away.');
+  if (!pos) throw new Stop(MOVED_ON);
   if (!pos.visible) throw new Stop('Capture stopped: the tab was hidden.');
   return pos;
 }
@@ -300,7 +300,6 @@ function stillThere(pos) {
 // another debugger holds the tab or the render fails.
 async function captureFull(tab) {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
-  const chosen = await documentIn(tab);
   const probe = await inPage(tab.id, () => globalThis.__pagesnap.probe());
   const target = { tabId: tab.id };
   cancelled.delete(tab.id);
@@ -343,7 +342,7 @@ async function captureFull(tab) {
   // The debugger renders whatever the tab shows now, and a page that came since
   // is not the one the user chose. A closed tab's picture was already taken.
   const now = await documentIn(tab).catch(() => null);
-  if (now !== chosen && await chrome.tabs.get(tab.id).catch(() => null)) throw new Stop('Capture stopped: the page navigated away.');
+  if (now !== tab.documentId && await chrome.tabs.get(tab.id).catch(() => null)) throw new Stop(MOVED_ON);
   if (!shot) return captureScroll(tab);
   await save(tab, 'full', shot);
 }
