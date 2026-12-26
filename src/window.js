@@ -7,10 +7,10 @@ const status = document.querySelector('[role=status]');
 
 // The tab the capture was started from; opening PageCensor granted access to it.
 const tabId = Number(location.hash.slice(1));
-const inTab = async (func) => {
-  // Best effort: a page extensions cannot run in is captured with its bars.
-  if (tabId) await chrome.scripting.executeScript({ target: { tabId }, func }).catch(() => {});
-};
+// A capture running on it owns the page: preparing it again would undo that.
+const free = async () => tabId && !(await chrome.storage.session.get(`progress:${tabId}`))[`progress:${tabId}`];
+// Best effort: a page extensions cannot run in is captured with its bars.
+const inTab = (what) => chrome.scripting.executeScript({ target: { tabId }, ...what }).catch(() => {});
 
 function choose() {
   return new Promise((resolve) => chrome.desktopCapture.chooseDesktopMedia(['window', 'screen'], resolve));
@@ -49,7 +49,7 @@ async function frameOf(stream) {
     previous = current;
   }
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  canvas.getContext('2d', { alpha: false }).drawImage(bitmap, 0, 0);
   bitmap.close();
   return canvas;
 }
@@ -71,11 +71,12 @@ try {
         new Promise((r) => setTimeout(r, 1000)),
       ]);
     }
-    if (tabId) await chrome.scripting.executeScript({ target: { tabId }, files: ['src/page.js'] }).catch(() => {}); // best effort, as inTab
+    const mine = await free();
+    if (mine) await inTab({ files: ['src/page.js'] });
     let stream;
     let canvas;
     try {
-      await inTab(() => globalThis.__pagesnap?.bare({ windows: true }));
+      if (mine) await inTab({ func: () => globalThis.__pagesnap?.bare({ windows: true }) });
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: streamId, maxWidth: 16384, maxHeight: 16384 } },
@@ -83,7 +84,7 @@ try {
       canvas = await frameOf(stream);
     } finally {
       for (const track of stream?.getTracks() ?? []) track.stop();
-      await inTab(() => globalThis.__pagesnap?.restore());
+      if (mine) await inTab({ func: () => globalThis.__pagesnap?.restore() });
     }
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     const scale = devicePixelRatio;

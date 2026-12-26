@@ -22,10 +22,10 @@ export async function profileOf(blob) {
   return null;
 }
 
-// The same PNG, tagged with a profile it lacks.
-export function withProfile(blob, profile) {
+// The same PNG with one more chunk, such as a profile it lacks.
+export function withChunk(blob, chunk) {
   const head = SIGNATURE + IHDR;
-  return new Blob([blob.slice(0, head), profile, blob.slice(head)], { type: 'image/png' });
+  return new Blob([blob.slice(0, head), chunk, blob.slice(head)], { type: 'image/png' });
 }
 
 function crc32(bytes) {
@@ -49,8 +49,7 @@ export function withScale(blob, scale) {
   chunk.setUint32(12, perMetre);
   chunk.setUint8(16, 1);
   chunk.setUint32(17, crc32(new Uint8Array(chunk.buffer, 4, 13)));
-  const head = SIGNATURE + IHDR;
-  return new Blob([blob.slice(0, head), chunk, blob.slice(head)], { type: 'image/png' });
+  return withChunk(blob, chunk);
 }
 
 // The same for a JPEG from a canvas, which starts with a JFIF header.

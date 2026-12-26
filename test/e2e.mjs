@@ -163,6 +163,12 @@ PAGES['/lazy'] = `<body style="margin:0"><div style="height:5000px;background:${
   <img loading="lazy" src="/lazy.png" width="400" height="300" style="display:block">
   <div style="height:1000px;background:${BANDS[1]}"></div></body>`;
 
+// Lazy images that never load, as they are never on screen: one in a closed menu
+// and one further along a carousel.
+PAGES['/lazy-hidden'] = `<body style="margin:0"><div style="display:none"><img loading="lazy" src="/lazy.png"></div>
+  <div style="overflow:hidden;white-space:nowrap;height:100px"><div style="display:inline-block;width:9000px"></div><img loading="lazy" src="/lazy.png" width="400" height="100"></div>
+  ${bands(4, 500)}</body>`;
+
 // Images a script fills in on the way down: one page through an observer, one
 // through a scroll handler that runs at most every 60 ms.
 const lazyRows = `${Array.from({ length: 12 }, () => `<div style="height:900px;background:${BANDS[0]}"></div><img data-src="/lazy.png" width="400" height="100" style="display:block">`).join('')}`;
@@ -721,6 +727,15 @@ try {
     check('lazy: below-the-fold image loaded in the capture', colors[0] === LAZY, `${w}x${h} ${colors[0]} page img ${lazyState}`);
     const percents = progress.map((p) => Number(p.match(/(\d+)%/)?.[1])).filter(Number.isFinite);
     check('progress: popup showed rising percentages', percents.length >= 2 && percents.at(-1) > percents[0], progress.join(' | '));
+  }
+
+  if (want('layouts')) {
+    const { popupSession, seen } = await openPopup('/lazy-hidden');
+    const began = performance.now();
+    await evaluate(popupSession, 'document.querySelector("[data-mode=full]").click()');
+    await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer');
+    const took = performance.now() - began;
+    check('lazy, never on screen: not waited for', took < 3000, `${Math.round(took)} ms`);
   }
 
   if (want('layouts')) for (const path of ['/lazy-observer', '/lazy-handler']) {
@@ -1644,7 +1659,28 @@ try {
       const title = await waitFor(async () => { const t = await extensionError(); return t !== 'PageCensor' && t; }, 'the end').catch(() => 'no error reported');
       const opened = (await targets()).filter((t) => !cancelling.seen.has(t.targetId) && t.url.includes('/src/viewer.html#')).map((t) => t.url.split('#')[1]);
       check('cancelled on the debugging bar: stops there', /cancelled/.test(title) && opened.every((id) => id === 'none'), `${title} viewers opened: ${opened.join(' ') || 'none at all'}`);
+      const watched = await waitFor(() => evaluate(cancelling.popupSession, 'document.querySelector(".status").textContent'), 'the popup to say so', 3000).catch(() => '');
+      check('cancelled: a popup that was watching says so too', /cancelled/.test(watched), watched);
     } else console.log('     cancel: this browser gives no way to stand in for the bar');
+
+    // The page reloads while it is being rendered: the same address, but not
+    // the page that was measured.
+    const reloading = await openPopup('/long');
+    await evaluate(worker, `(() => {
+      const real = chrome.debugger.sendCommand;
+      chrome.debugger.sendCommand = async (target, method, params) => {
+        const result = await real.call(chrome.debugger, target, method, params);
+        if (method !== 'Page.captureScreenshot') return result;
+        chrome.debugger.sendCommand = real;
+        const loaded = new Promise((r) => chrome.tabs.onUpdated.addListener(function done(id, { status }) { if (id === target.tabId && status === 'complete') { chrome.tabs.onUpdated.removeListener(done); r(); } }));
+        await chrome.tabs.reload(target.tabId);
+        await loaded;
+        return result;
+      };
+    })()`);
+    await start(reloading.popupSession);
+    const reloaded = await waitFor(async () => (await made(reloading.seen)()) ? 'a picture' : (await extensionError()) !== 'PageCensor' && extensionError(), 'the end').catch(() => 'no error reported');
+    check('page reloaded mid-capture: stops and says so', /navigated away/.test(reloaded), reloaded);
 
     // A worker killed mid-capture leaves a percentage; the next one clears it.
     const left = await openPopup('/long');
@@ -1807,6 +1843,22 @@ try {
     const [w, h, colors] = await sample(viewer, [[20, 20]]);
     check('area over a modal dialog: the dialog, without overlay tint', w === 200 * DPR && h === 100 * DPR && colors[0] === BANDS[1], `${w}x${h} ${colors[0]}`);
     check('area over a modal dialog: dialog still open, overlay gone', await evaluate(page.session, 'document.querySelector("#d").matches(":modal") && document.querySelectorAll("dialog").length === 1'));
+  }
+
+  // A selection still open when another capture starts is not in the picture.
+  if (want('modes')) {
+    const { page, popupSession, seen } = await openPopup('/long');
+    const send = (code) => evaluate(popupSession, `chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => ${code})`);
+    await send("chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['src/area.js'] }).then(() => 1)");
+    await waitFor(() => evaluate(page, 'document.documentElement.lastElementChild.tagName === "DIV"'), 'area overlay');
+    await send("void chrome.runtime.sendMessage({ type: 'capture', mode: 'visible', tabId: t.id })");
+    const target = await waitFor(async () => (await targets()).find((t) => !seen.has(t.targetId) && t.url.includes('/src/viewer.html#')), 'viewer');
+    const viewer = await attach(target.targetId);
+    await waitFor(() => evaluate(viewer, 'document.querySelector("main img")?.naturalWidth > 0'), 'image');
+    const [, , colors] = await sample(viewer, [[20, 300 * DPR]]);
+    check('visible: an open selection is not in the picture', colors[0] === BANDS[0], colors[0]);
+    const lost = await evaluate(viewer, `import('/src/store.js').then(({ putMarks }) => putMarks('gone', [])).then(() => 'stored', () => 'refused')`);
+    check('store: marks for a deleted shot are refused, not dropped in silence', lost === 'refused', lost);
   }
 
   // A page that deletes the overlay must not lock area capture until reload.

@@ -34,78 +34,78 @@ function tx(db, mode, fn) {
   });
 }
 
-export async function putShot(blob, meta) {
+async function withDb(fn) {
   const db = await open();
-  const id = crypto.randomUUID();
   try {
+    return await fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+export function putShot(blob, meta) {
+  return withDb(async (db) => {
+    const id = crypto.randomUUID();
     // First, so what has expired makes room.
     await prune(db);
     await tx(db, 'readwrite', (store) => store.put({ blob, ...meta, created: Date.now() }, id));
     await prune(db);
-  } finally {
-    db.close();
-  }
-  return id;
+    return id;
+  });
 }
 
 // Screenshots can hold sensitive pages, so old ones go: anything past a day,
 // and anything beyond the newest few.
+// In one transaction, so two captures ending together agree on what is left.
 async function prune(db) {
   const cutoff = Date.now() - KEEP_MS;
-  const oldestFirst = await tx(db, 'readonly', (store) => store.index('created').getAllKeys());
-  const excess = Math.max(0, oldestFirst.length - KEEP_COUNT);
-  const expired = await tx(db, 'readonly', (store) => store.index('created').getAllKeys(IDBKeyRange.upperBound(cutoff, true)));
-  const stale = new Set([...oldestFirst.slice(0, excess), ...expired]);
-  if (stale.size) await tx(db, 'readwrite', (store, marks) => {
-    for (const key of stale) {
-      store.delete(key);
-      marks.delete(key);
-    }
-    return store.count();
+  let kept = 0;
+  let oldest;
+  await tx(db, 'readwrite', (store, marks) => {
+    const newestFirst = store.index('created').openKeyCursor(null, 'prev');
+    newestFirst.onsuccess = () => {
+      const shot = newestFirst.result;
+      if (!shot) return;
+      if (kept < KEEP_COUNT && shot.key >= cutoff) {
+        kept++;
+        oldest = shot.key;
+      } else {
+        store.delete(shot.primaryKey);
+        marks.delete(shot.primaryKey);
+      }
+      shot.continue();
+    };
+    return newestFirst;
   });
   // Wakes the service worker when the oldest shot left is due.
-  const oldest = await tx(db, 'readonly', (store) => store.index('created').openKeyCursor());
-  if (oldest) await chrome.alarms.create(PRUNE_ALARM, { when: oldest.key + KEEP_MS + 1000 });
+  if (kept) await chrome.alarms.create(PRUNE_ALARM, { when: oldest + KEEP_MS + 1000 });
 }
 
-export async function pruneShots() {
-  const db = await open();
-  try {
-    await prune(db);
-  } finally {
-    db.close();
-  }
-}
+export const pruneShots = () => withDb(prune);
 
-export async function getShot(id) {
-  const db = await open();
-  try {
+export function getShot(id) {
+  return withDb(async (db) => {
     // Both at once: were the shot deleted in between, it would look unmarked.
     let drawn;
     const shot = await tx(db, 'readonly', (store, marks) => {
       drawn = marks.get(id);
       return store.get(id);
     });
-    await prune(db);
     if (!shot || shot.created < Date.now() - KEEP_MS) return undefined;
     return { ...shot, marks: drawn.result ?? [] };
-  } finally {
-    db.close();
-  }
+  });
 }
 
-export async function putMarks(id, list) {
-  const db = await open();
-  try {
-    // Not for a shot that has gone: nothing would ever delete them.
-    await tx(db, 'readwrite', (store, marks) => {
-      const found = store.count(id);
-      found.onsuccess = () => { if (found.result) marks.put(list, id); };
-      return found;
-    });
-  } finally {
-    db.close();
-  }
+export function putMarks(id, list) {
+  return withDb((db) => tx(db, 'readwrite', (store, marks) => {
+    const found = store.count(id);
+    found.onsuccess = () => {
+      if (found.result) marks.put(list, id);
+      // The shot has gone, and nothing would ever delete its marks.
+      else marks.transaction.abort();
+    };
+    return found;
+  }));
 }
 
 // Area selection is armed by the popup or a shortcut and consumed by the one

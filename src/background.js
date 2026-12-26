@@ -1,5 +1,5 @@
-import { explain } from './errors.js';
-import { pngSize, profileOf, withProfile, withScale } from './png.js';
+import { clearError, explain } from './errors.js';
+import { pngSize, profileOf, withChunk, withScale } from './png.js';
 import { armArea, PRUNE_ALARM, pruneShots, putShot, takeArea } from './store.js';
 
 // captureVisibleTab is limited to 2 calls per second per extension.
@@ -21,6 +21,8 @@ const BAR_WAIT_MS = 1000;
 const BAR_POLL_MS = 50;
 const MODES = ['visible', 'full', 'scroll', 'area', 'window'];
 const PINCHED = 'Pinch the page back to its normal size, then capture again.';
+// A capture that must end here, not be tried again another way.
+class Stop extends Error {}
 const EXTENSION_ORIGIN = chrome.runtime.getURL('');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -64,11 +66,6 @@ function fail(e) {
   return message;
 }
 
-function clearError() {
-  chrome.action.setBadgeText({ text: '' });
-  chrome.action.setTitle({ title: 'PageCensor' });
-}
-
 async function run(mode, tabId) {
   if (!MODES.includes(mode)) throw new Error(`Unknown capture mode: ${mode}`);
   clearError();
@@ -77,16 +74,29 @@ async function run(mode, tabId) {
     return;
   }
   const tab = await chrome.tabs.get(tabId);
-  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
+  refuseIfBusy(tab);
   if (mode === 'area') {
     await armArea(tab.id);
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/area.js'] });
     return;
   }
+  await claim(tab, { visible: captureVisible, full: captureFull, scroll: captureScroll }[mode]);
+}
+
+function refuseIfBusy(tab) {
+  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
+}
+
+async function claim(tab, job) {
+  refuseIfBusy(tab);
   busy.add(tab.id);
   try {
     tab.scale = await displayScale(tab);
-    await { visible: captureVisible, full: captureFull, scroll: captureScroll }[mode](tab);
+    await job(tab);
+  } catch (e) {
+    // Before the progress goes, which is when an open popup looks for it.
+    fail(e);
+    throw e;
   } finally {
     busy.delete(tab.id);
     await endProgress(tab);
@@ -136,7 +146,7 @@ async function endProgress(tab) {
 async function ensureShowing(tab) {
   const now = await chrome.tabs.get(tab.id).catch(() => null);
   if (!now || !now.active || now.windowId !== tab.windowId) {
-    throw new Error('Capture stopped: the tab was switched or closed.');
+    throw new Stop('Capture stopped: the tab was switched or closed.');
   }
 }
 
@@ -162,17 +172,17 @@ async function grabBlob(tab) {
   }
 }
 
-async function grab(tab) {
-  return createImageBitmap(await grabBlob(tab));
-}
+// Captures have no transparency. Saying so keeps an unused channel out of every
+// file, which makes it quicker to write and lets a PDF hold it as it is.
+const solid = (canvas) => canvas.getContext('2d', { alpha: false });
 
 // The same pixels cut to size and in sRGB, the one colour space every app
 // reads alike, whatever display they came from.
-async function redraw(blob, w, h) {
+async function redraw(blob, w, h, x = 0, y = 0) {
   const bitmap = await createImageBitmap(blob);
   try {
     const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    solid(canvas).drawImage(bitmap, -x, -y);
     return await encode(canvas);
   } finally {
     bitmap.close();
@@ -247,34 +257,39 @@ async function captureArea(tab, rect, viewportWidth) {
   if (!(await takeArea(tab.id))) return;
   const numbers = [rect?.x, rect?.y, rect?.w, rect?.h, viewportWidth];
   if (!numbers.every(Number.isFinite) || viewportWidth <= 0 || rect.w < 1 || rect.h < 1) return;
-  if (busy.has(tab.id)) throw new Error('A capture is already running on this tab.');
   clearError();
-  busy.add(tab.id);
-  let bitmap;
-  try {
-    tab.scale = await displayScale(tab);
+  await claim(tab, async () => {
     const { blob, view } = await grabBare(tab);
     // The selection is in the page's measure, the picture in the magnified one.
-    if (view?.pinch > 1.01) throw new Error(PINCHED);
-    bitmap = await createImageBitmap(blob);
-    const ratio = bitmap.width / viewportWidth;
-    const sx = Math.min(Math.max(0, Math.round(rect.x * ratio)), bitmap.width - 1);
-    const sy = Math.min(Math.max(0, Math.round(rect.y * ratio)), bitmap.height - 1);
-    const w = Math.max(1, Math.min(Math.round(rect.w * ratio), bitmap.width - sx));
-    const h = Math.max(1, Math.min(Math.round(rect.h * ratio), bitmap.height - sy));
-    const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d').drawImage(bitmap, sx, sy, w, h, 0, 0, w, h);
-    await save(tab, 'area', { blob: await encode(canvas), width: w, height: h });
-  } finally {
-    bitmap?.close();
-    busy.delete(tab.id);
-    await endProgress(tab);
-  }
+    if (view?.pinch > 1.01) throw new Stop(PINCHED);
+    const [width, height] = await pngSize(blob);
+    const ratio = width / viewportWidth;
+    const sx = Math.min(Math.max(0, Math.round(rect.x * ratio)), width - 1);
+    const sy = Math.min(Math.max(0, Math.round(rect.y * ratio)), height - 1);
+    const w = Math.max(1, Math.min(Math.round(rect.w * ratio), width - sx));
+    const h = Math.max(1, Math.min(Math.round(rect.h * ratio), height - sy));
+    await save(tab, 'area', { blob: await redraw(blob, w, h, sx, sy), width: w, height: h });
+  });
 }
 
 async function inPage(tabId, func, args = []) {
   const [result] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
   return result.result;
+}
+
+// Which document a tab shows: a reload or another page makes it a new one, a
+// single-page app changing its address does not.
+async function documentIn(tab) {
+  const [{ documentId }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {} });
+  return documentId;
+}
+
+// Where a step down the page got to. A page that came since knows nothing of
+// the capture and answers with nothing.
+function stillThere(pos) {
+  if (!pos) throw new Stop('Capture stopped: the page navigated away.');
+  if (!pos.visible) throw new Stop('Capture stopped: the tab was hidden.');
+  return pos;
 }
 
 // Full page renders the whole document through the DevTools protocol, the
@@ -285,6 +300,7 @@ async function inPage(tabId, func, args = []) {
 // another debugger holds the tab or the render fails.
 async function captureFull(tab) {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
+  const chosen = await documentIn(tab);
   const probe = await inPage(tab.id, () => globalThis.__pagesnap.probe());
   const target = { tabId: tab.id };
   cancelled.delete(tab.id);
@@ -302,7 +318,7 @@ async function captureFull(tab) {
     const loaded = probe.inner || await warm(tab, await heedsScroll(send));
     await waitForDebugBar(send, height, barBy);
     if (probe.inner) {
-      shot = await stitch(tab, async () => createImageBitmap(await screenshot(send, { optimizeForSpeed: true })));
+      shot = await stitch(tab, () => screenshot(send, { optimizeForSpeed: true }));
     } else {
       await progress(tab, 'Capturing', 0.5);
       shot = await renderFull(
@@ -316,19 +332,19 @@ async function captureFull(tab) {
   } catch (e) {
     // The event that says so can land just after the failure it causes.
     if (attached) await sleep(50);
-    if (cancelled.delete(tab.id)) throw new Error('Capture cancelled.');
+    if (cancelled.delete(tab.id)) throw new Stop('Capture cancelled.');
+    if (e instanceof Stop) throw e;
     // The scroll capture below still gets the page.
     console.warn('PageCensor: full-page render failed, falling back to scrolling capture', e);
   } finally {
     if (attached) await chrome.debugger.detach(target).catch(() => {}); // best effort: the tab may have closed
     await inPage(tab.id, () => globalThis.__pagesnap.restore()).catch(() => {}); // best effort: page.js restores itself on a timer too
   }
+  // The debugger renders whatever the tab shows now, and a page that came since
+  // is not the one the user chose. A closed tab's picture was already taken.
+  const now = await documentIn(tab).catch(() => null);
+  if (now !== chosen && await chrome.tabs.get(tab.id).catch(() => null)) throw new Stop('Capture stopped: the page navigated away.');
   if (!shot) return captureScroll(tab);
-  // The debugger renders whatever the tab shows now; a page that navigated
-  // elsewhere mid-capture is not the one the user chose.
-  const origin = (url) => { try { return new URL(url).origin; } catch { return null; } };
-  const now = await chrome.tabs.get(tab.id).catch(() => tab); // closed since: the picture was already taken
-  if (origin(now.url) !== origin(tab.url)) throw new Error('Capture stopped: the page navigated away.');
   await save(tab, 'full', shot);
 }
 
@@ -343,8 +359,7 @@ async function warm(tab, pause) {
   let y = 0;
   let done = false;
   for (let step = 0; step < WARM_STEPS; step++) {
-    const pos = await inPage(tab.id, (to, ms) => globalThis.__pagesnap.peek(to, ms), [y, pause]);
-    if (!pos.visible) throw new Error('Capture stopped: the tab was hidden.');
+    const pos = stillThere(await inPage(tab.id, (to, ms) => globalThis.__pagesnap?.peek(to, ms), [y, pause]));
     const end = pos.top + pos.clientHeight >= pos.scrollHeight - 1;
     await progress(tab, 'Loading the whole page', Math.min(1, (pos.top + pos.clientHeight) / pos.scrollHeight) * 0.5);
     // Offsets snap to device pixels, so at fractional ratios the page lands a
@@ -410,7 +425,7 @@ async function renderFull(send, { dpr, wide }, zoom, onProgress) {
     const blob = await render(...args);
     if (await profileOf(blob)) return blob;
     lent ??= await profileOf(await screenshot(send, { optimizeForSpeed: true, clip: { x: 0, y: 0, width: 16, height: 16, scale: 1 } })) ?? false;
-    return lent ? withProfile(blob, lent) : blob;
+    return lent ? withChunk(blob, lent) : blob;
   };
 
   if (width <= tile && height <= tile) {
@@ -421,7 +436,7 @@ async function renderFull(send, { dpr, wide }, zoom, onProgress) {
     return { blob: wide || await profileOf(blob) ? await redraw(blob, w, h) : blob, width: w, height: h, fitted: scale };
   }
   const canvas = new OffscreenCanvas(Math.round(width * ratio), Math.round(height * ratio));
-  const ctx = canvas.getContext('2d');
+  const ctx = solid(canvas);
   const total = Math.ceil(width / tile) * Math.ceil(height / tile);
   let done = 0;
   for (let y = 0; y < height; y += tile) {
@@ -441,11 +456,12 @@ async function renderFull(send, { dpr, wide }, zoom, onProgress) {
 
 async function captureScroll(tab) {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page.js'] });
-  const shot = await stitch(tab, () => grab(tab));
+  const shot = await stitch(tab, () => grabBlob(tab));
   await save(tab, 'scroll', shot);
 }
 
-// Scrolls the page or its main pane and joins the frames `shoot` returns.
+// Scrolls the page or its main pane and joins the frames `shoot` returns as
+// PNGs.
 // Frames are drawn as they arrive so only one full-size bitmap is alive at a
 // time; the canvas grows if lazy content makes the page longer.
 async function stitch(tab, shoot) {
@@ -461,7 +477,7 @@ async function stitch(tab, shoot) {
   let stalled = false;
   try {
     // Frames show only the magnified part, and only the user can undo a pinch.
-    if (info.pinch > 1.01) throw new Error(PINCHED);
+    if (info.pinch > 1.01) throw new Stop(PINCHED);
     let y = 0;
     let lastTop = -1;
     for (let frames = 0; ; frames++) {
@@ -469,14 +485,13 @@ async function stitch(tab, shoot) {
         cut = true;
         break;
       }
-      const pos = await inPage(tab.id, (to) => globalThis.__pagesnap.scrollTo(to), [y]);
-      if (!pos.visible) throw new Error('Capture stopped: the tab was hidden.');
+      const pos = stillThere(await inPage(tab.id, (to) => globalThis.__pagesnap?.scrollTo(to), [y]));
       if (pos.top <= lastTop) {
         stalled = true;
         break;
       }
       lastTop = pos.top;
-      const bitmap = await shoot();
+      const bitmap = await createImageBitmap(await shoot());
       try {
         const { region } = pos;
         if (!canvas) {
@@ -486,7 +501,7 @@ async function stitch(tab, shoot) {
           const width = Math.max(1, Math.round(info.region.w * k));
           cap = Math.min(MAX_SIDE, Math.floor(MAX_AREA / width));
           canvas = new OffscreenCanvas(width, Math.max(1, Math.min(cap, Math.round(info.scrollHeight * k))));
-          ctx = canvas.getContext('2d');
+          ctx = solid(canvas);
         }
         const atEnd = pos.top + pos.clientHeight >= pos.scrollHeight - 1;
         // Stitching works in device pixels: scroll offsets snap to them, so a
@@ -506,9 +521,9 @@ async function stitch(tab, shoot) {
           // Pages that keep loading more grow on every frame; growing by half
           // again bounds the number of full-canvas copies.
           const grown = new OffscreenCanvas(canvas.width, Math.min(cap, Math.max(y1, Math.round(pos.scrollHeight * k), Math.round(canvas.height * 1.5))));
-          grown.getContext('2d').drawImage(canvas, 0, 0);
+          ctx = solid(grown);
+          ctx.drawImage(canvas, 0, 0);
           canvas = grown;
-          ctx = canvas.getContext('2d');
         }
         ctx.drawImage(bitmap, sx, sy, sw, sh, 0, y0, canvas.width, y1 - y0);
         bottom = Math.min(y1, cap);
@@ -528,7 +543,7 @@ async function stitch(tab, shoot) {
   if (bottom < canvas.height) {
     // The page got shorter while scrolling, or the canvas grew ahead of it.
     const trimmed = new OffscreenCanvas(canvas.width, bottom);
-    trimmed.getContext('2d').drawImage(canvas, 0, 0);
+    solid(trimmed).drawImage(canvas, 0, 0);
     canvas = trimmed;
   }
   const note = cut ? 'Cut off: the page is longer than the largest image the browser can make.'

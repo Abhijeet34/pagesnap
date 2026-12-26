@@ -1,4 +1,4 @@
-import { explain } from './errors.js';
+import { clearError, explain } from './errors.js';
 import { arrowKeys } from './menu.js';
 import { armArea } from './store.js';
 
@@ -40,8 +40,7 @@ const lastError = async () => {
 const missed = await lastError();
 if (missed) {
   showError(missed);
-  chrome.action.setBadgeText({ text: '' });
-  chrome.action.setTitle({ title: 'PageCensor' });
+  clearError();
 }
 
 // A worker that died mid-capture never clears its entry; updates arrive
