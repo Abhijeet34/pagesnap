@@ -794,15 +794,16 @@ try {
     const actual = await css('[i.getBoundingClientRect().width * devicePixelRatio, document.querySelector("[data-zoom=actual]").getAttribute("aria-pressed")]');
     check('viewer 100%: one image pixel per device pixel', Math.abs(actual[0] - nw) <= 1 && actual[1] === 'true', `${actual[0]} device px for ${nw} px`);
     await evaluate(viewer, 'document.querySelector("[data-zoom=fit]").click()');
-    // A click to zoom keeps what was clicked under the pointer.
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 600, height: 600, deviceScaleFactor: DPR, mobile: false }, viewer);
+    // A click to zoom keeps what was clicked under the pointer. The window is low
+    // enough for the page to scroll that far.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 600, height: 400, deviceScaleFactor: DPR, mobile: false }, viewer);
     await waitFor(offered, 'the two sizes again', 5000);
     const drift = await css(`(() => {
-      scrollTo(0, 400);
-      const at = () => { const r = i.getBoundingClientRect(); return (300 - r.top) / r.height; };
+      const at = () => { const r = i.getBoundingClientRect(); return [(300 - r.left) / r.width, (200 - r.top) / r.height]; };
       const was = at();
-      i.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 300, clientY: 300 }));
-      const drifted = Math.abs(at() - was) * i.getBoundingClientRect().height;
+      i.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 300, clientY: 200 }));
+      const now = at(), r = i.getBoundingClientRect();
+      const drifted = Math.max(Math.abs(now[0] - was[0]) * r.width, Math.abs(now[1] - was[1]) * r.height);
       document.querySelector('[data-zoom=fit]').click();
       return drifted;
     })()`);
@@ -1450,8 +1451,10 @@ try {
     // redaction covers.
     const reload = async () => {
       await sleep(300);
+      // The page being left answers until the new one takes over.
+      await evaluate(viewer, 'globalThis.left = true');
       await cdp.send('Page.reload', {}, viewer);
-      await waitFor(() => evaluate(viewer, `document.readyState === 'complete' && ${$('main img')}?.naturalWidth > 0`).catch(() => false), 'the viewer again');
+      await waitFor(() => evaluate(viewer, `!globalThis.left && document.readyState === 'complete' && ${$('main img')}?.naturalWidth > 0`).catch(() => false), 'the viewer again');
     };
     await reload();
     const again = await onShow([[104, 104], [196, 156], [96, 120], [300, 90]]);
@@ -1618,7 +1621,7 @@ try {
     await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
     check('share: closing after it was sent raises no alarm', !(await evaluate(sender, 'document.querySelector(".said").textContent')).startsWith('Sharing stopped'));
     await openShare();
-    await evaluate(sender, 'document.querySelector(".sheet").close()');
+    await evaluate(sender, 'document.querySelector(".sheet .stop").click()');
     const cut = await waitFor(() => evaluate(sender, 'document.querySelector(".said").textContent'), 'a word on it', 3000).catch(() => 'nothing said');
     check('share: closing the dialog says the link is dead', cut.startsWith('Sharing stopped'), cut);
     const secondLink = await openShare();

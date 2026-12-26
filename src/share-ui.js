@@ -47,8 +47,12 @@ export function setupShare(current, say) {
     stopButton.classList.add('finish');
   }
 
+  // Listened for only while a share runs, so no other reload or close waits on it.
+  const ask = (e) => e.preventDefault();
+
   function end(note) {
     attempt++;
+    removeEventListener('beforeunload', ask);
     clearInterval(countdown);
     timer.textContent = '';
     session?.stop();
@@ -99,6 +103,7 @@ export function setupShare(current, say) {
       sheet.classList.add('over');
       retire('Link used');
       session = null;
+      removeEventListener('beforeunload', ask);
     }
   }
 
@@ -115,12 +120,14 @@ export function setupShare(current, say) {
     setStatus('Connecting…', { live: true });
     const mine = ++attempt;
     starting = true;
+    addEventListener('beforeunload', ask);
     let started;
     try {
       started = await share({ blob: await current(), secret, onState: (s) => mine === attempt && onState(s) });
     } catch (e) {
       console.error(e);
       if (mine === attempt) {
+        removeEventListener('beforeunload', ask);
         retire('No link');
         setStatus(`Sharing could not start: ${e.message}`, { error: true });
       } else if (sheet.open && !session) {
@@ -176,16 +183,21 @@ export function setupShare(current, say) {
   });
   sheet.querySelector('.decline').addEventListener('click', () => pending?.decline());
 
-  const live = () => Boolean(session || starting);
-  stopButton.addEventListener('click', () => sheet.close());
-  // Esc closes the dialog natively; sharing stops with it, and a link already
-  // passed on is dead, so that is said.
-  sheet.addEventListener('close', () => {
-    const cut = live();
+  // A link already passed on is dead, so that is said.
+  const stop = () => {
+    const cut = session || starting;
     end();
     if (cut) say('Sharing stopped. The link no longer works.', { error: true });
+  };
+  // Not left to the close event, which a tab in the background holds back until
+  // it is seen again: the share would run on meanwhile.
+  stopButton.addEventListener('click', () => {
+    stop();
+    sheet.close();
   });
-  addEventListener('beforeunload', (e) => { if (live()) e.preventDefault(); });
+  // Esc closes the dialog natively; sharing stops with it. Not when it was
+  // opened again before this event came.
+  sheet.addEventListener('close', () => { if (!sheet.open) stop(); });
   // Leaving the page ends the share; the recipient sees the link as closed.
   addEventListener('pagehide', () => end());
 }
